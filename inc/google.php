@@ -1,0 +1,83 @@
+<?php
+require_once __DIR__ . '/db.php';
+function http_json(string $url, string $method='GET', array $headers=[], ?array $payload=null): array {
+    $body=$payload===null?null:json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+    $headers[]='Accept: application/json'; if($body!==null)$headers[]='Content-Type: application/json';
+    if(function_exists('curl_init')){
+        $ch=curl_init($url);curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_CUSTOMREQUEST=>$method,CURLOPT_HTTPHEADER=>$headers,CURLOPT_TIMEOUT=>25]);if($body!==null)curl_setopt($ch,CURLOPT_POSTFIELDS,$body);$response=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);$err=curl_error($ch);curl_close($ch);if($response===false)throw new RuntimeException('Error de conexión externa: '.$err);return [$status,(string)$response];
+    }
+    $opts=['http'=>['method'=>$method,'header'=>implode("\r\n",$headers),'timeout'=>25,'ignore_errors'=>true]];if($body!==null)$opts['http']['content']=$body;$ctx=stream_context_create($opts);$response=file_get_contents($url,false,$ctx);$status=0;foreach($http_response_header??[] as $h)if(preg_match('/^HTTP\/\S+\s+(\d+)/',$h,$m))$status=(int)$m[1];return [$status,(string)$response];
+}
+
+function http_form(string $url, array $fields): array {
+    $body=http_build_query($fields);$headers=['Content-Type: application/x-www-form-urlencoded','Accept: application/json'];
+    if(function_exists('curl_init')){$ch=curl_init($url);curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>$headers,CURLOPT_TIMEOUT=>25]);$response=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);$err=curl_error($ch);curl_close($ch);if($response===false)throw new RuntimeException('Error al conectar con OAuth de Google: '.$err);return [$status,(string)$response];}
+    $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>implode("\r\n",$headers),'content'=>$body,'timeout'=>25,'ignore_errors'=>true]]);$response=file_get_contents($url,false,$ctx);$status=0;foreach($http_response_header??[] as $h)if(preg_match('/^HTTP\/\S+\s+(\d+)/',$h,$m))$status=(int)$m[1];return [$status,(string)$response];
+}
+
+function google_encrypt(array $tokens): string {
+    $raw=base64_decode((string)cfg('google_token_encryption_key',''),true);if($raw===false||strlen($raw)!==32)throw new RuntimeException('La clave privada de cifrado de Google no es válida (debe ser base64 de 32 bytes).');
+    $iv=random_bytes(12);$tag='';$cipher=openssl_encrypt(json_encode($tokens), 'aes-256-gcm',$raw,OPENSSL_RAW_DATA,$iv,$tag);if($cipher===false)throw new RuntimeException('No se pudieron cifrar las credenciales de Google.');return base64_encode($iv.$tag.$cipher);
+}
+function google_decrypt(string $encoded): array {
+    $raw=base64_decode((string)cfg('google_token_encryption_key',''),true);$data=base64_decode($encoded,true);if($raw===false||strlen($raw)!==32||$data===false||strlen($data)<29)throw new RuntimeException('No se pueden descifrar las credenciales Google.');$plain=openssl_decrypt(substr($data,28),'aes-256-gcm',$raw,OPENSSL_RAW_DATA,substr($data,0,12),substr($data,12,16));$tokens=json_decode((string)$plain,true);if(!is_array($tokens))throw new RuntimeException('Las credenciales Google guardadas no son válidas.');return $tokens;
+}
+function google_store_tokens(array $tokens): void {
+    $q=db()->prepare('SELECT encrypted_tokens FROM google_credentials WHERE id=1');$q->execute();$row=$q->fetch();$old=[];if($row){try{$old=google_decrypt($row['encrypted_tokens']);}catch(Throwable $e){error_log('Google token decrypt: '.$e->getMessage());}}
+    $merged=array_merge($old,$tokens);$enc=google_encrypt($merged);$s=db()->prepare('INSERT INTO google_credentials(id,encrypted_tokens,connected_email) VALUES(1,?,?) ON DUPLICATE KEY UPDATE encrypted_tokens=VALUES(encrypted_tokens),connected_email=VALUES(connected_email),connected_at=NOW()');$s->execute([$enc,cfg('admin_email')]);
+}
+function google_tokens(): ?array { $q=db()->query('SELECT encrypted_tokens FROM google_credentials WHERE id=1');$r=$q->fetch();return $r?google_decrypt($r['encrypted_tokens']):null; }
+function google_access_token(): string {
+    $t=google_tokens();if(!$t||empty($t['access_token']))throw new RuntimeException('Google todavía no está conectado desde el área personal.');
+    if(!empty($t['expires_at']) && (int)$t['expires_at']>time()+60)return $t['access_token'];
+    if(empty($t['refresh_token']))return $t['access_token'];
+    [$status,$raw]=http_form('https://oauth2.googleapis.com/token',['client_id'=>cfg('google_client_id'),'client_secret'=>cfg('google_client_secret'),'refresh_token'=>$t['refresh_token'],'grant_type'=>'refresh_token']);$d=json_decode($raw,true);if($status<200||$status>=300||empty($d['access_token']))throw new RuntimeException('No se pudo renovar la conexión de Google.');$t=array_merge($t,$d,['expires_at'=>time()+(int)($d['expires_in']??3600)]);google_store_tokens($t);return $t['access_token'];
+}
+function google_api(string $method,string $url,?array $payload=null): array {
+    $token=google_access_token();[$status,$raw]=http_json($url,$method,['Authorization: Bearer '.$token],$payload);$data=json_decode($raw,true);if($status<200||$status>=300)throw new RuntimeException('Google API devolvió HTTP '.$status.': '.substr((string)($data['error']['message']??$raw),0,300));return is_array($data)?$data:[];
+}
+function google_save_oauth_code(string $code): void {
+    [$status,$raw]=http_form('https://oauth2.googleapis.com/token',['code'=>$code,'client_id'=>cfg('google_client_id'),'client_secret'=>cfg('google_client_secret'),'redirect_uri'=>cfg('google_redirect_uri'),'grant_type'=>'authorization_code']);$d=json_decode($raw,true);if($status<200||$status>=300||empty($d['access_token']))throw new RuntimeException('Google no ha autorizado la conexión.');$d['expires_at']=time()+(int)($d['expires_in']??3600);google_store_tokens($d);
+}
+function google_resource_setup(): array {
+    $root=(string)cfg('google_drive_root_folder_id','');
+    if($root && !str_starts_with($root,'PEGA_AQUI')) {
+        try { google_api('GET','https://www.googleapis.com/drive/v3/files/'.rawurlencode($root).'?fields=id,mimeType'); }
+        catch(Throwable $e) { error_log('Carpeta raíz configurada no accesible con drive.file; se creará una carpeta propia de la aplicación.'); $root=''; }
+    }
+    if(!$root || str_starts_with($root,'PEGA_AQUI')) {
+        $f=google_api('POST','https://www.googleapis.com/drive/v3/files?fields=id',['name'=>'LA BANDA DEL TITANIC · Configurador','mimeType'=>'application/vnd.google-apps.folder']);
+        $root=$f['id']??'';db_put_setting('google_drive_root_folder_id',$root);
+    }
+    $sheet=(string)cfg('google_sheet_id','');
+    if(!$sheet || str_starts_with($sheet,'PEGA_AQUI')) {
+        $s=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets',['properties'=>['title'=>'Gestión de eventos – La Banda del Titanic'],'sheets'=>[['properties'=>['title'=>'Solicitudes']],['properties'=>['title'=>'Presupuestos']],['properties'=>['title'=>'Reservas']],['properties'=>['title'=>'Pagos']],['properties'=>['title'=>'Facturas']],['properties'=>['title'=>'Configuración']]]]);
+        $sheet=$s['spreadsheetId']??'';db_put_setting('google_sheet_id',$sheet);
+    } else {
+        $meta=google_api('GET','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'?fields=sheets.properties');$existing=[];$requests=[];$first=$meta['sheets'][0]['properties']??null;
+        foreach($meta['sheets']??[] as $sh){$pr=$sh['properties']??[];$existing[]=$pr['title']??'';}
+        if($first && ($first['title']??'')!=='Solicitudes'){$requests[]=['updateSheetProperties'=>['properties'=>['sheetId'=>$first['sheetId'],'title'=>'Solicitudes'],'fields'=>'title']];$existing[]='Solicitudes';}
+        foreach(['Solicitudes','Presupuestos','Reservas','Pagos','Facturas','Configuración'] as $title){if(!in_array($title,$existing,true))$requests[]=['addSheet'=>['properties'=>['title'=>$title]]];}
+        if($requests)google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).':batchUpdate',['requests'=>$requests]);
+    }
+    if($sheet){google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Solicitudes!A1:N1').'?valueInputOption=RAW',['values'=>[['ID','Recibida','Pareja','Email','Teléfono','Fecha boda','Hora ceremonia','Hora intervención','Lugar','Modalidad','Invitados','Estado','Datos del formulario','Presupuesto']]]);}
+    db_put_setting('google_drive_root_folder_id',$root);db_put_setting('google_sheet_id',$sheet);
+    return ['root'=>$root,'sheet'=>$sheet];
+}
+function google_upload_pdf(string $folder,string $filename,string $pdf): ?string {
+    $token=google_access_token();$boundary='lbdt_boundary_'.bin2hex(random_bytes(8));$metadata=json_encode(['name'=>$filename,'mimeType'=>'application/pdf','parents'=>[$folder]],JSON_UNESCAPED_UNICODE);$body="--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n--$boundary\r\nContent-Type: application/pdf\r\n\r\n".$pdf."\r\n--$boundary--";
+    $url='https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';$headers=['Authorization: Bearer '.$token,'Content-Type: multipart/related; boundary='.$boundary];
+    if(function_exists('curl_init')){$ch=curl_init($url);curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>$headers,CURLOPT_TIMEOUT=>45]);$raw=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);$err=curl_error($ch);curl_close($ch);if($raw===false)throw new RuntimeException('Error al subir el PDF a Drive: '.$err);}
+    else{$ctx=stream_context_create(['http'=>['method'=>'POST','header'=>implode("\r\n",$headers),'content'=>$body,'timeout'=>45,'ignore_errors'=>true]]);$raw=file_get_contents($url,false,$ctx);$status=0;foreach($http_response_header??[] as $h)if(preg_match('/^HTTP\/\S+\s+(\d+)/',$h,$m))$status=(int)$m[1];}
+    $d=json_decode((string)$raw,true);if($status<200||$status>=300)throw new RuntimeException('Google Drive no pudo guardar el PDF.');return $d['id']??null;
+}
+function google_sync_request(array $row): array {
+    $tokens=google_tokens();if(!$tokens)return ['folder'=>null,'sheet_row'=>null];$root=(string)cfg('google_drive_root_folder_id','');if(!$root){$root=db_setting('google_drive_root_folder_id','');}if(!$root){$res=google_resource_setup();$root=$res['root'];}
+    $date=substr((string)$row['wedding_date'],0,10);$folderName=$date.' · '.$row['couple_name'];
+    $query="mimeType='application/vnd.google-apps.folder' and name='".str_replace("'","\\'",$folderName)."' and trashed=false and '".addslashes($root)."' in parents";
+    $found=google_api('GET','https://www.googleapis.com/drive/v3/files?q='.rawurlencode($query).'&fields=files(id,name)&pageSize=5');$folder=$found['files'][0]['id']??null;
+    if(!$folder){$created=google_api('POST','https://www.googleapis.com/drive/v3/files?fields=id',['name'=>$folderName,'mimeType'=>'application/vnd.google-apps.folder','parents'=>[$root]]);$folder=$created['id']??null;}
+    $sheet=(string)db_setting('google_sheet_id','');if(!$sheet)$sheet=(string)cfg('google_sheet_id','');$sheetRow=null;
+    if($sheet){$values=[[(string)$row['id'],(string)$row['received_at'],$row['couple_name'],$row['email'],$row['phone'],substr((string)$row['wedding_date'],0,10),$row['ceremony_time'],$row['intervention_time'],$row['venue'],$row['performance'],(string)$row['guests'],$row['status'],json_encode(db_json($row['form_json']),JSON_UNESCAPED_UNICODE),json_encode(db_json($row['budget_json']),JSON_UNESCAPED_UNICODE)]];$res=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.$sheet.'/values/'.rawurlencode('Solicitudes!A:N').':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',['values'=>$values]);$range=$res['updates']['updatedRange']??'';if(preg_match('/![A-Z]+(\d+):/',$range,$m))$sheetRow=(int)$m[1];}
+    return ['folder'=>$folder,'sheet_row'=>$sheetRow];
+}
