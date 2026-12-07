@@ -398,12 +398,12 @@ function applyQuestionSettings(){
  setLabel('label[for="availability"]','qAvailability');
  const org=document.querySelector('label.checkline');if(org&&org.lastChild)org.lastChild.textContent=' '+val('qOrganizer');
  const timeInput=$('timeHour');const timeField=timeInput?.closest('.field');if(timeField){const outer=timeField.querySelector(':scope > label');if(outer)outer.textContent=val('qTime')}
- const accessOpts=val('optsAccess').split('\\n').map(x=>x.trim()).filter(Boolean);
+ const accessOpts=val('optsAccess').split('\n').map(x=>x.trim()).filter(Boolean);
  const accessDesc=[val('descAccess1'),val('descAccess2'),val('descAccess3')];
  document.querySelectorAll('input[name="access"]').forEach((r,i)=>{const label=r.closest('label')||r.parentElement;const title=label?.querySelector('b');const desc=label?.querySelector('small');if(title&&accessOpts[i])title.textContent=accessOpts[i];if(desc)desc.textContent=accessDesc[i]||'';});
- const spaceSel=$('space');if(spaceSel){const keep=spaceSel.value;const opts=val('optsSpace').split('\\n').map(x=>x.trim()).filter(Boolean);spaceSel.innerHTML='<option value="">Selecciona…</option>'+opts.map(x=>'<option>'+safeText(x)+'</option>').join('');if(opts.includes(keep))spaceSel.value=keep;}
- const availSel=$('availability');if(availSel){const keep=availSel.value;const opts=val('optsAvailability').split('\\n').map(x=>x.trim()).filter(Boolean);availSel.innerHTML='<option value="">Selecciona…</option>'+opts.map((x,i)=>'<option value="'+(i===0?'2':i===1?'4':'more')+'">'+safeText(x)+'</option>').join('');availSel.value=keep;}
- const actOpts=val('optsAct').split('\\n').map(x=>x.trim()).filter(Boolean);
+ const spaceSel=$('space');if(spaceSel){const keep=spaceSel.value;const opts=val('optsSpace').split('\n').map(x=>x.trim()).filter(Boolean);spaceSel.innerHTML='<option value="">Selecciona…</option>'+opts.map(x=>'<option>'+safeText(x)+'</option>').join('');if(opts.includes(keep))spaceSel.value=keep;}
+ const availSel=$('availability');if(availSel){const keep=availSel.value;const opts=val('optsAvailability').split('\n').map(x=>x.trim()).filter(Boolean);availSel.innerHTML='<option value="">Selecciona…</option>'+opts.map((x,i)=>'<option value="'+(i===0?'2':i===1?'4':'more')+'">'+safeText(x)+'</option>').join('');availSel.value=keep;}
+ const actOpts=val('optsAct').split('\n').map(x=>x.trim()).filter(Boolean);
  document.querySelectorAll('input[name="act"]').forEach((r,i)=>{const label=r.closest('label')||r.parentElement;const title=label?.querySelector('b');if(title&&actOpts[i])title.textContent=actOpts[i];});
 }
 $('saveQuestions').onclick=()=>{try{applyQuestionSettings();calc();saveSetting('questions',readQuestionSettings()).then(()=>alert('Preguntas y respuestas guardadas permanentemente.')).catch(e=>alert(e.message));}catch(e){alert('No se pudieron aplicar las preguntas: '+e.message);}};
