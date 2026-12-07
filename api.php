@@ -1,0 +1,89 @@
+<?php
+require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/inc/db.php';
+require_once __DIR__ . '/inc/google.php';
+require_once __DIR__ . '/inc/pdf.php';
+require_once __DIR__ . '/inc/mail.php';
+
+ini_set('display_errors','0'); error_reporting(E_ALL);
+$https=(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off') || (($_SERVER['HTTP_X_FORWARDED_PROTO']??'')==='https');
+session_name('lbdt.sid');session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>$https,'httponly'=>true,'samesite'=>'Lax']);session_start();
+header('Cache-Control: no-store');header('X-Content-Type-Options: nosniff');header('Referrer-Policy: strict-origin-when-cross-origin');
+function out($data,int $status=200): never { http_response_code($status);header('Content-Type: application/json; charset=utf-8');echo json_encode($data,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);exit; }
+function body_json(): array { $raw=file_get_contents('php://input');$d=json_decode($raw?:'{}',true);return is_array($d)?$d:[]; }
+function clean_s($v,int $max=1000): string { $s=trim((string)($v??''));return function_exists('mb_substr')?mb_substr($s,0,$max):substr($s,0,$max); }
+function rate_ok(string $bucket,int $limit,int $window): bool { $ip=$_SERVER['REMOTE_ADDR']??'unknown';$file=sys_get_temp_dir().'/lbdt_rl_'.hash('sha256',$bucket.'|'.$ip);$fp=fopen($file,'c+');if(!$fp)return true;flock($fp,LOCK_EX);$data=json_decode(stream_get_contents($fp),true);$now=time();if(!is_array($data)||($now-(int)($data['start']??0))>$window)$data=['start'=>$now,'count'=>0];$data['count']++;ftruncate($fp,0);rewind($fp);fwrite($fp,json_encode($data));fflush($fp);flock($fp,LOCK_UN);fclose($fp);return $data['count']<=$limit; }
+function admin_required(): void { if(empty($_SESSION['admin']['email']))out(['error'=>'Necesitas iniciar sesión'],401); }
+function same_origin(): void { $origin=$_SERVER['HTTP_ORIGIN']??'';if($origin){$expected=rtrim((string)cfg('app_url',''),'/');if($expected&&rtrim($origin,'/')!==$expected)out(['error'=>'Origen no autorizado'],403);} }
+function map_request(string $url,string $method,array $payload): array { $headers=['X-Goog-Api-Key: '.cfg('google_maps_api_key'),'X-Goog-FieldMask: '.($method==='POST'&&str_contains($url,'autocomplete')?'suggestions.placePrediction.placeId,suggestions.placePrediction.text':'routes.distanceMeters')];[$status,$raw]=http_json($url,$method,$headers,$payload);$d=json_decode($raw,true);if($status<200||$status>=300)throw new RuntimeException('Google Maps no disponible.');return is_array($d)?$d:[]; }
+function calculate_server_budget(array $b, array $f, float $km): array {
+    $p=array_merge(['cocktail'=>2000,'bar'=>2000,'both'=>3500,'sound'=>600,'km'=>1.2,'vat'=>21,'deposit'=>20,'discount'=>10,'longKm'=>300,'diet'=>150,'dietExtra'=>100,'hotel'=>300,'hardPct'=>20,'medium'=>100,'hard'=>200,'tier1'=>200,'tier2'=>400,'tier3'=>600], db_setting('ui_prices',[]) ?: []);
+    $performance=strtolower(clean_s($b['performance']??'',40));
+    $band=$performance==='ambas' || $performance==='both' ? (float)$p['both'] : (($performance==='barra libre'||$performance==='barra')?(float)$p['bar']:(float)$p['cocktail']);
+    $guests=(int)$b['guests'];$sound=(float)$p['sound'];if($guests>=200&&$guests<=299)$sound+=(float)$p['tier1'];elseif($guests>=300&&$guests<=399)$sound+=(float)$p['tier2'];elseif($guests>=400&&$guests<=500)$sound+=(float)$p['tier3'];
+    $cocktail=in_array($performance,['ambas','both','cóctel','cocktail'],true);$barra=in_array($performance,['ambas','both','barra libre','barra'],true);$time=(string)$b['ceremony_time'];$long=$km>(float)$p['longKm'];
+    $mainDiet=$long&&((($time<'14:00')&&$cocktail)||(($time>='16:00')&&$barra));
+    $availability=(string)($b['availability']??'');$has4=(preg_match('/4\s*horas|más de 4|mas de 4/i',$availability)===1);
+    $diet=($mainDiet?(float)$p['diet']:0)+(($long&&$has4&&($cocktail||$barra))?(float)$p['dietExtra']:0);$hotel=$mainDiet?(float)$p['hotel']:0;
+    $access=(string)$b['access_level'];$log=$access==='Complicado'?(float)$p['hard']:($access==='Medio'?(float)$p['medium']:0);
+    if($access==='Complicado'){$factor=1+(float)$p['hardPct']/100;$diet*=$factor;$hotel*=$factor;}
+    $extrasTotal=0;$extrasAvailable=db_setting('ui_extras',[])?:[];$selected=trim((string)($f['Extras seleccionados']??''));$names=$selected==='No se requieren'||$selected===''?[]:array_map('trim',explode(',',$selected));foreach($extrasAvailable as $e){if(in_array((string)($e['name']??''),$names,true))$extrasTotal+=(float)($e['price']??0);}
+    $travel=$km*(float)$p['km'];$pre=$band+$sound+$travel+$log+$diet+$hotel+$extrasTotal;
+    $wedding=new DateTimeImmutable($b['wedding_date'].' 12:00:00',new DateTimeZone('Europe/Madrid'));$limit=(new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid')))->modify('+6 months');$discount=$wedding>$limit?$pre*(float)$p['discount']/100:0;
+    $base=max(0,$pre-$discount);$vatRate=(float)$p['vat'];$vat=$base*$vatRate/100;$total=$base+$vat;$deposit=$total*(float)$p['deposit']/100;
+    return ['band'=>$band,'sound'=>$sound,'travel'=>$travel,'log'=>$log,'diet'=>$diet,'hotel'=>$hotel,'extras'=>$extrasTotal,'discount'=>$discount,'base'=>$base,'vatRate'=>$vatRate,'total'=>$total,'km'=>$km,'depositRate'=>(float)$p['deposit'],'deposit'=>$deposit,'vat'=>$vat];
+}
+function finish_request(array $b): array {
+    $pdo=db();$f=$b['formData']??[];$required=['couple_name','email','phone','wedding_date','ceremony_time','venue','guests','performance','space_type','access_level','availability'];
+    foreach($required as $k)if(!clean_s($b[$k]??'',1000))throw new InvalidArgumentException('Falta el campo obligatorio: '.$k);
+    if(!filter_var($b['email'],FILTER_VALIDATE_EMAIL))throw new InvalidArgumentException('El correo no parece válido.');
+    if((int)$b['guests']<1||(int)$b['guests']>500)throw new InvalidArgumentException('El presupuesto automático admite entre 1 y 500 invitados.');
+    $dt=DateTime::createFromFormat('!Y-m-d',$b['wedding_date']);if(!$dt||$dt->format('Y-m-d')!==$b['wedding_date']||!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$b['ceremony_time']))throw new InvalidArgumentException('Fecha u hora no válida.');
+    if(!is_array($f))throw new InvalidArgumentException('Datos del formulario no válidos.');
+    // El servidor vuelve a calcular kilómetros y presupuesto; no confía en el importe del navegador.
+    $key=(string)cfg('google_maps_api_key','');if(!$key||str_starts_with($key,'PEGA_AQUI'))throw new RuntimeException('Falta configurar Google Maps para validar el desplazamiento.');
+    $route=map_request('https://routes.googleapis.com/directions/v2:computeRoutes','POST',['origin'=>['address'=>'Plaza de Castilla, Madrid, España'],'destination'=>['address'=>clean_s($b['venue'],250)],'travelMode'=>'DRIVE','routingPreference'=>'TRAFFIC_UNAWARE','languageCode'=>'es','units'=>'METRIC']);$meters=$route['routes'][0]['distanceMeters']??null;if(!is_numeric($meters))throw new InvalidArgumentException('Google Maps no ha encontrado una ruta en coche para ese destino.');$km=round(((float)$meters)/10)/100;$budget=calculate_server_budget($b,$f,$km);$b['distance_km']=$km;
+    // Guardar solicitud. La disponibilidad se confirma manualmente por la banda.
+    $sql='INSERT INTO requests(couple_name,organizer_name,email,phone,wedding_date,ceremony_time,intervention_time,venue,ceremony_venue,guests,performance,access_level,space_type,availability,distance_km,form_json,budget_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
+    $q=$pdo->prepare($sql);$q->execute([clean_s($b['couple_name'],255),clean_s($b['organizer_name']??'',255)?:null,clean_s($b['email'],255),clean_s($b['phone'],80),$b['wedding_date'],$b['ceremony_time'],clean_s($b['intervention_time']??'',5)?:null,clean_s($b['venue'],1000),clean_s($b['ceremony_venue']??'',1000)?:null,(int)$b['guests'],clean_s($b['performance'],40),clean_s($b['access_level'],40),clean_s($b['space_type'],120),clean_s($b['availability'],180),$km,json_encode($f,JSON_UNESCAPED_UNICODE),json_encode($budget,JSON_UNESCAPED_UNICODE)]);
+    $id=(int)$pdo->lastInsertId();$q=$pdo->prepare('SELECT * FROM requests WHERE id=?');$q->execute([$id]);$row=$q->fetch();
+    $driveFolder=null;$sheetRow=null;
+    try{$sync=google_sync_request($row);$driveFolder=$sync['folder'];$sheetRow=$sync['sheet_row'];$u=$pdo->prepare('UPDATE requests SET drive_folder_id=?,sheet_row=? WHERE id=?');$u->execute([$driveFolder,$sheetRow,$id]);if($driveFolder){$pdf=make_budget_pdf($row,db_json($row['budget_json']));$fileId=google_upload_pdf($driveFolder,'Presupuesto orientativo '.$id.'.pdf',$pdf);if($fileId){$log=$pdo->prepare('INSERT INTO document_log(request_id,document_type,version_no,drive_file_id) VALUES(?,?,1,?)');$log->execute([$id,'presupuesto-orientativo',$fileId]);}}}catch(Throwable $e){error_log('Sincronización Google pendiente: '.$e->getMessage());}
+    try{smtp_send_request($row);}catch(Throwable $e){error_log('Aviso de correo pendiente: '.$e->getMessage());}
+    return ['ok'=>true,'id'=>$id,'googleSynced'=>(bool)$driveFolder,'notice'=>'Solicitud registrada. La confirmación de disponibilidad se realizará manualmente.'];
+}
+
+$path=trim((string)($_GET['path']??''),'/');$method=$_SERVER['REQUEST_METHOD']??'GET';$b=body_json();
+try {
+    if(in_array($method,['POST','PUT','PATCH','DELETE'],true))same_origin();
+    if($path==='health'&&$method==='GET'){db()->query('SELECT 1');out(['ok'=>true,'db'=>true]);}
+    if($path==='public/config'&&$method==='GET'){$out=[];foreach(['texts','questions','prices','extras'] as $k)$out[$k]=db_setting('ui_'.$k,null);out($out);}
+    if($path==='maps/autocomplete'&&$method==='GET'){
+        if(!rate_ok('maps',25,60))out(['error'=>'Has realizado demasiadas búsquedas seguidas.'],429);
+        $input=clean_s($_GET['input']??'',180);if(strlen($input)<3)out(['suggestions'=>[]]);$key=(string)cfg('google_maps_api_key','');if(!$key||str_starts_with($key,'PEGA_AQUI'))out(['error'=>'El buscador de lugares aún no está conectado.'],503);
+        $data=map_request('https://places.googleapis.com/v1/places:autocomplete','POST',['input'=>$input,'languageCode'=>'es','regionCode'=>'ES']);$suggestions=[];foreach($data['suggestions']??[] as $s){$p=$s['placePrediction']??[];if(!empty($p['placeId'])&&!empty($p['text']['text']))$suggestions[]=['placeId'=>$p['placeId'],'text'=>$p['text']['text']];}out(['suggestions'=>$suggestions]);
+    }
+    if($path==='maps/route'&&$method==='POST'){
+        if(!rate_ok('maps',25,60))out(['error'=>'Has realizado demasiadas búsquedas seguidas.'],429);$key=(string)cfg('google_maps_api_key','');if(!$key||str_starts_with($key,'PEGA_AQUI'))out(['error'=>'El cálculo de distancia aún no está conectado.'],503);$dest=clean_s($b['destination']??'',250);if(!$dest)out(['error'=>'Indica el lugar de celebración.'],400);
+        $data=map_request('https://routes.googleapis.com/directions/v2:computeRoutes','POST',['origin'=>['address'=>'Plaza de Castilla, Madrid, España'],'destination'=>['address'=>$dest],'travelMode'=>'DRIVE','routingPreference'=>'TRAFFIC_UNAWARE','languageCode'=>'es','units'=>'METRIC']);$m=$data['routes'][0]['distanceMeters']??null;if(!is_numeric($m))out(['error'=>'Google Maps no ha encontrado una ruta en coche para ese destino.'],422);out(['distanceKm'=>round(((float)$m)/10)/100]);
+    }
+    if($path==='auth/me'&&$method==='GET')out(['authenticated'=>!empty($_SESSION['admin']['email']),'email'=>!empty($_SESSION['admin']['email'])?cfg('admin_email'):null]);
+    if($path==='auth/login'&&$method==='POST'){
+        if(!rate_ok('login',8,900))out(['error'=>'Demasiados intentos. Espera 15 minutos antes de volver a intentarlo.'],429);
+        $email=strtolower(clean_s($b['email']??'',255));$pass=(string)($b['password']??'');$admin=strtolower((string)cfg('admin_email',''));$hash=(string)cfg('admin_password_hash','');if(!$admin||!$hash||str_starts_with($hash,'PEGA_AQUI')||!hash_equals($admin,$email)||!password_verify($pass,$hash))out(['error'=>'Correo o contraseña incorrectos'],401);
+        session_regenerate_id(true);$_SESSION['admin']=['email'=>$email];out(['ok'=>true]);
+    }
+    if($path==='auth/logout'&&$method==='POST'){admin_required();$_SESSION=[];if(ini_get('session.use_cookies')){$p=session_get_cookie_params();setcookie(session_name(),'',time()-42000,$p['path'],$p['domain'],$p['secure'],$p['httponly']);}session_destroy();out(['ok'=>true]);}
+    if($path==='requests'&&$method==='POST'){if(!rate_ok('request',12,3600))out(['error'=>'Se ha alcanzado el límite temporal de solicitudes.'],429);try{$res=finish_request($b);out($res,201);}catch(InvalidArgumentException $e){out(['error'=>$e->getMessage()],400);}}
+
+    if(str_starts_with($path,'admin/'))admin_required();
+    if($path==='admin/requests'&&$method==='GET'){$rows=db()->query('SELECT * FROM requests ORDER BY received_at DESC LIMIT 500')->fetchAll();foreach($rows as &$r){$r['form_json']=db_json($r['form_json']);$r['budget_json']=db_json($r['budget_json']);}out($rows);}
+    if($path==='admin/settings'&&$method==='GET'){$out=[];$q=db()->query("SELECT setting_key,setting_json FROM app_settings WHERE setting_key LIKE 'ui_%'");foreach($q as $r)$out[substr($r['setting_key'],3)]=db_json($r['setting_json']);out($out);}
+    if(preg_match('#^admin/settings/(texts|questions|prices|extras)$#',$path,$m)&&$method==='PUT'){$v=$b['value']??null;if(!is_array($v))out(['error'=>'Configuración no válida'],400);db_put_setting('ui_'.$m[1],$v);out(['ok'=>true]);}
+    if(preg_match('#^admin/requests/(\d+)/status$#',$path,$m)&&$method==='PUT'){$status=clean_s($b['status']??'',40);if(!in_array($status,['Pendiente','Enviado','Aceptado','Rechazado','Reservado'],true))out(['error'=>'Estado no válido'],400);$q=db()->prepare('UPDATE requests SET status=? WHERE id=?');$q->execute([$status,(int)$m[1]]);out(['ok'=>true]);}
+    if(preg_match('#^admin/requests/(\d+)/budget$#',$path,$m)&&$method==='PUT'){$budget=$b['budget']??null;if(!is_array($budget))out(['error'=>'Presupuesto no válido'],400);$q=db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');$q->execute([json_encode($budget,JSON_UNESCAPED_UNICODE),(int)$m[1]]);out(['ok'=>true]);}
+    if(preg_match('#^admin/requests/(\d+)/pdf$#',$path,$m)&&$method==='GET'){$q=db()->prepare('SELECT * FROM requests WHERE id=?');$q->execute([(int)$m[1]]);$r=$q->fetch();if(!$r){http_response_code(404);exit;} $pdf=make_budget_pdf($r,db_json($r['budget_json']));header('Content-Type: application/pdf');header('Content-Disposition: attachment; filename="Presupuesto-'.$r['id'].'.pdf"');echo $pdf;exit;}
+    if($path==='admin/google-status'&&$method==='GET'){$q=db()->query('SELECT id FROM google_credentials WHERE id=1')->fetch();out(['connected'=>(bool)$q]);}
+    if($path==='admin/google/connect'&&$method==='GET'){header('Location: /auth/google/start',true,302);exit;}
+    out(['error'=>'Ruta no encontrada'],404);
+} catch(Throwable $e) { error_log('LBDT API '.$path.': '.$e->getMessage());out(['error'=>'Se ha producido un error. Comprueba la configuración del sitio o inténtalo de nuevo.'],500); }
