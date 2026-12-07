@@ -266,7 +266,17 @@ function readTextSettings(){return {title:val('editTitle'),intro:val('editIntro'
 function readQuestionSettings(){return Object.fromEntries(['qCouple','qOrganizer','qEmail','qPhone','qDate','qTime','qVenue','qGuests','qSpace','qAccess','qAvailability','qAct','optsSpace','optsAvailability','optsAccess','optsAct','descAccess1','descAccess2','descAccess3'].map(id=>[id,val(id)]))}
 function readPriceSettings(){return Object.fromEntries(Object.keys(defaultPrices).map(k=>[k,Number(val('p'+k[0].toUpperCase()+k.slice(1)))||0]))}
 async function loadPersistentSettings(){const c=await api('/api/admin/settings');if(c.prices){prices={...defaultPrices,...c.prices};loadPriceInputs()}if(Array.isArray(c.extras)){extrasConfig=c.extras;renderExtrasAdmin();renderPublicExtras()}if(c.texts){const map={editTitle:'title',editIntro:'intro',editAccess:'access',editSound:'sound',editSchedule:'schedule',editSubmit:'submit'};for(const [id,k] of Object.entries(map))if(c.texts[k]!=null)$(id).value=c.texts[k];applyTexts()}if(c.questions){for(const [id,v] of Object.entries(c.questions))if($(id))$(id).value=v;$ ('saveQuestions').click()}calc()}
-function applyTexts(){ $('publicTitle').textContent=val('editTitle');$('publicIntro').textContent=val('editIntro');document.querySelector('.notice strong').nextSibling.textContent=' '+val('editAccess');document.querySelectorAll('.notice')[1].textContent=val('editSound');document.querySelector('.schedule-note').textContent=val('editSchedule');$('submit').textContent=val('editSubmit')}
+function applyTexts(){
+ const setText=(el,value)=>{if(el)el.textContent=value??'';};
+ setText($('publicTitle'),val('editTitle'));
+ setText($('publicIntro'),val('editIntro'));
+ const notices=document.querySelectorAll('.notice');
+ if(notices[0])notices[0].textContent=val('editAccess');
+ if(notices[1])notices[1].textContent=val('editSound');
+ const scheduleNote=document.querySelector('.schedule-note');
+ if(scheduleNote)scheduleNote.textContent=val('editSchedule');
+ setText($('submit'),val('editSubmit'));
+}
 async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:new Date(x.wedding_date).toLocaleDateString('es-ES'),venue:x.venue,ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate||21),originalVatRate:Number(x.budget_json?.vatRate||21),dbId:x.id}));renderRequests();}
 async function openAdmin(){try{const me=await api('/api/auth/me');if(!me.authenticated){$('loginOverlay').hidden=false;return;}switchView('admin');await loadAdminRequests();await loadPersistentSettings();const gs=await api('/api/admin/google-status');$('googleStatus').textContent=gs.connected?'Google: conectado':'Google: pendiente de conexión';}catch(e){alert(e.message)}}
 $('publicNav').onclick=()=>switchView('public');$('adminNav').onclick=openAdmin;$('cancelLogin').onclick=()=>{$('loginOverlay').hidden=true};
