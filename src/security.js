@@ -1,5 +1,0 @@
-const crypto=require('node:crypto');
-const key=()=>{const raw=process.env.GOOGLE_TOKEN_ENCRYPTION_KEY||'';const b=Buffer.from(raw,'base64');if(b.length!==32)throw new Error('GOOGLE_TOKEN_ENCRYPTION_KEY debe ser una clave base64 de 32 bytes');return b;};
-function encrypt(value){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key(),iv);const data=Buffer.concat([cipher.update(JSON.stringify(value),'utf8'),cipher.final()]);return [iv.toString('base64'),cipher.getAuthTag().toString('base64'),data.toString('base64')].join('.');}
-function decrypt(value){const [iv,tag,data]=value.split('.');const decipher=crypto.createDecipheriv('aes-256-gcm',key(),Buffer.from(iv,'base64'));decipher.setAuthTag(Buffer.from(tag,'base64'));return JSON.parse(Buffer.concat([decipher.update(Buffer.from(data,'base64')),decipher.final()]).toString('utf8'));}
-module.exports={encrypt,decrypt};
