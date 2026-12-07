@@ -265,7 +265,7 @@ async function saveSetting(key,value){return api('/api/admin/settings/'+key,{met
 function readTextSettings(){return {title:val('editTitle'),intro:val('editIntro'),access:val('editAccess'),sound:val('editSound'),schedule:val('editSchedule'),submit:val('editSubmit')}}
 function readQuestionSettings(){return Object.fromEntries(['qCouple','qOrganizer','qEmail','qPhone','qDate','qTime','qVenue','qGuests','qSpace','qAccess','qAvailability','qAct','optsSpace','optsAvailability','optsAccess','optsAct','descAccess1','descAccess2','descAccess3'].map(id=>[id,val(id)]))}
 function readPriceSettings(){return Object.fromEntries(Object.keys(defaultPrices).map(k=>[k,Number(val('p'+k[0].toUpperCase()+k.slice(1)))||0]))}
-async function loadPersistentSettings(){const c=await api('/api/admin/settings');if(c.prices){prices={...defaultPrices,...c.prices};loadPriceInputs()}if(Array.isArray(c.extras)){extrasConfig=c.extras;renderExtrasAdmin();renderPublicExtras()}if(c.texts){const map={editTitle:'title',editIntro:'intro',editAccess:'access',editSound:'sound',editSchedule:'schedule',editSubmit:'submit'};for(const [id,k] of Object.entries(map))if(c.texts[k]!=null)$(id).value=c.texts[k];applyTexts()}if(c.questions){for(const [id,v] of Object.entries(c.questions))if($(id))$(id).value=v;$ ('saveQuestions').click()}calc()}
+async function loadPersistentSettings(){const c=await api('/api/admin/settings');if(c.prices){prices={...defaultPrices,...c.prices};loadPriceInputs()}if(Array.isArray(c.extras)){extrasConfig=c.extras;renderExtrasAdmin();renderPublicExtras()}if(c.texts){const map={editTitle:'title',editIntro:'intro',editAccess:'access',editSound:'sound',editSchedule:'schedule',editSubmit:'submit'};for(const [id,k] of Object.entries(map))if(c.texts[k]!=null&&$(id))$(id).value=c.texts[k];applyTexts()}if(c.questions){for(const [id,v] of Object.entries(c.questions))if($(id))$(id).value=v;applyQuestionSettings()}calc()}
 function applyTexts(){
  const setText=(el,value)=>{if(el)el.textContent=value??'';};
  setText($('publicTitle'),val('editTitle'));
@@ -390,28 +390,24 @@ $('submit').onclick=async()=>{
  $('submit').disabled=true;$('status').textContent='Enviando solicitud…';
  try{const response=await api('/api/requests',{method:'POST',body:JSON.stringify({couple_name:val('couple'),organizer_name:$('organizer').checked?val('organizerName'):'',email:val('email'),phone:val('phone'),wedding_date:val('date'),ceremony_time:ceremony,intervention_time:interventionTime,venue:$('venue').value,ceremony_venue:same?'':val('ceremony'),guests:Number(val('guests')),performance:formData['Modalidad'],access_level:access(),space_type:val('space'),availability:$('availability').selectedOptions[0]?.textContent||'',distance_km:result.km,formData,budget})});$('status').textContent='¡Solicitud recibida! Hemos registrado vuestra petición. La fecha no queda reservada hasta que confirmemos personalmente su disponibilidad.';$('submit').textContent='Solicitud enviada';console.info('Solicitud registrada',response.id);}catch(e){$('status').textContent='No se ha podido enviar la solicitud: '+e.message;}finally{$('submit').disabled=false;}
 };
-$('saveQuestions').onclick=()=>{
- const setLabel=(selector,id)=>{let el=document.querySelector(selector);if(el)el.textContent=val(id)};
+function applyQuestionSettings(){
+ const setLabel=(selector,id)=>{const el=document.querySelector(selector);const value=$(id)?.value;if(el&&value!=null)el.textContent=value};
  setLabel('label[for="couple"]','qCouple');
  setLabel('label[for="email"]','qEmail');setLabel('label[for="phone"]','qPhone');setLabel('label[for="date"]','qDate');
  setLabel('label[for="venue"]','qVenue');setLabel('label[for="guests"]','qGuests');setLabel('label[for="space"]','qSpace');
  setLabel('label[for="availability"]','qAvailability');
- const org=document.querySelector('label.checkline');if(org)org.lastChild.textContent=' '+val('qOrganizer');
- const timeField=document.querySelector('#timeHour').closest('.field');if(timeField){const outer=timeField.querySelector(':scope > label');if(outer)outer.textContent=val('qTime')}
- const accessHeading=document.querySelector('#publicView .section h2');
- const accessOpts=val('optsAccess').split('\n').map(s=>s.trim()).filter(Boolean);
- const accessRadios=document.querySelectorAll('input[name="access"]');
- accessRadios.forEach((r,i)=>{if(accessOpts[i])r.parentElement.querySelector('b').textContent=accessOpts[i]});
+ const org=document.querySelector('label.checkline');if(org&&org.lastChild)org.lastChild.textContent=' '+val('qOrganizer');
+ const timeInput=$('timeHour');const timeField=timeInput?.closest('.field');if(timeField){const outer=timeField.querySelector(':scope > label');if(outer)outer.textContent=val('qTime')}
+ const accessOpts=val('optsAccess').split('\\n').map(x=>x.trim()).filter(Boolean);
  const accessDesc=[val('descAccess1'),val('descAccess2'),val('descAccess3')];
- document.querySelectorAll('input[name="access"]').forEach((r,i)=>r.parentElement.querySelector('small').textContent=accessDesc[i]||'');
- const spaceOpts=val('optsSpace').split('\n').map(s=>s.trim()).filter(Boolean);
- const spaceSel=$('space'),spaceVal=spaceSel.value;spaceSel.innerHTML='<option value="">Selecciona…</option>'+spaceOpts.map(x=>`<option>${x}</option>`).join('');if(spaceOpts.includes(spaceVal))spaceSel.value=spaceVal;
- const availOpts=val('optsAvailability').split('\n').map(s=>s.trim()).filter(Boolean),availVal=val('availability');
- $('availability').innerHTML='<option value="">Selecciona…</option>'+availOpts.map((x,i)=>`<option value="${i===0?'2':i===1?'4':'more'}">${x}</option>`).join('');$('availability').value=availVal;
- const actOpts=val('optsAct').split('\n').map(s=>s.trim()).filter(Boolean);
- document.querySelectorAll('input[name="act"]').forEach((r,i)=>{if(actOpts[i])r.parentElement.querySelector('b').textContent=actOpts[i]});
- calc();saveSetting('questions',readQuestionSettings()).then(()=>alert('Preguntas y respuestas guardadas permanentemente.')).catch(e=>alert(e.message));
-};
+ document.querySelectorAll('input[name="access"]').forEach((r,i)=>{const label=r.closest('label')||r.parentElement;const title=label?.querySelector('b');const desc=label?.querySelector('small');if(title&&accessOpts[i])title.textContent=accessOpts[i];if(desc)desc.textContent=accessDesc[i]||'';});
+ const spaceSel=$('space');if(spaceSel){const keep=spaceSel.value;const opts=val('optsSpace').split('\\n').map(x=>x.trim()).filter(Boolean);spaceSel.innerHTML='<option value="">Selecciona…</option>'+opts.map(x=>'<option>'+safeText(x)+'</option>').join('');if(opts.includes(keep))spaceSel.value=keep;}
+ const availSel=$('availability');if(availSel){const keep=availSel.value;const opts=val('optsAvailability').split('\\n').map(x=>x.trim()).filter(Boolean);availSel.innerHTML='<option value="">Selecciona…</option>'+opts.map((x,i)=>'<option value="'+(i===0?'2':i===1?'4':'more')+'">'+safeText(x)+'</option>').join('');availSel.value=keep;}
+ const actOpts=val('optsAct').split('\\n').map(x=>x.trim()).filter(Boolean);
+ document.querySelectorAll('input[name="act"]').forEach((r,i)=>{const label=r.closest('label')||r.parentElement;const title=label?.querySelector('b');if(title&&actOpts[i])title.textContent=actOpts[i];});
+}
+$('saveQuestions').onclick=()=>{try{applyQuestionSettings();calc();saveSetting('questions',readQuestionSettings()).then(()=>alert('Preguntas y respuestas guardadas permanentemente.')).catch(e=>alert(e.message));}catch(e){alert('No se pudieron aplicar las preguntas: '+e.message);}};
+
 renderExtrasAdmin();renderPublicExtras();renderRequests();loadPriceInputs();calc();loadPublicConfig();
 </script>
 </body></html>
