@@ -1,4 +1,7 @@
-node_modules/
+config.local.php
+setup-tools.php
 .env
 *.log
 .DS_Store
+/storage/*
+!/storage/.gitkeep
