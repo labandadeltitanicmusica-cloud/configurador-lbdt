@@ -4,7 +4,7 @@ require_once __DIR__ . '/pdf.php';
 function default_email_templates(): array {
     return [
         'admin_new_request' => [
-            'subject' => 'Nueva solicitud de presupuesto · {{nombre_pareja}}',
+            'subject' => 'Música. {{nombre_pareja}} - {{fecha_boda}}, {{provincia}}',
             'body' => "Ha llegado una nueva solicitud al configurador.\n\nSolicitud: #{{id_solicitud}}\nPareja: {{nombre_pareja}}\nEmail: {{email}}\nTeléfono: {{telefono}}\nFecha de la boda: {{fecha_boda}}\nLugar: {{lugar}}\nModalidad: {{modalidad}}\nInvitados: {{invitados}}\n\nAccede al área personal para revisar los datos y preparar el presupuesto:\n{{enlace_area_personal}}\n\nLa fecha no está reservada. La disponibilidad debe confirmarse manualmente."
         ],
         'budget_to_couple' => [
@@ -27,8 +27,14 @@ function default_email_templates(): array {
 }
 
 function get_email_templates(): array {
+    $defaults = default_email_templates();
     $stored = db_setting('mail_templates', []);
-    return array_replace_recursive(default_email_templates(), is_array($stored) ? $stored : []);
+    $templates = array_replace_recursive($defaults, is_array($stored) ? $stored : []);
+    // Actualiza el asunto inicial antiguo sin sobrescribir una personalización del administrador.
+    if (($templates['admin_new_request']['subject'] ?? '') === 'Nueva solicitud de presupuesto · {{nombre_pareja}}') {
+        $templates['admin_new_request']['subject'] = $defaults['admin_new_request']['subject'];
+    }
+    return $templates;
 }
 
 function render_email_template(string $template, array $variables): string {
@@ -37,6 +43,29 @@ function render_email_template(string $template, array $variables): string {
         $replace['{{' . $key . '}}'] = (string)$value;
     }
     return strtr($template, $replace);
+}
+
+
+function lbdt_format_date($date): string {
+    try { return (new DateTimeImmutable((string)$date))->format('d/m/Y'); }
+    catch (Throwable $e) { return (string)$date; }
+}
+function lbdt_province_from_venue(string $venue): string {
+    $known = [
+        'A Coruña','Álava','Albacete','Alicante','Almería','Asturias','Ávila','Badajoz','Barcelona',
+        'Bizkaia','Burgos','Cáceres','Cádiz','Cantabria','Castellón','Ciudad Real','Córdoba','Cuenca',
+        'Gipuzkoa','Girona','Granada','Guadalajara','Huelva','Huesca','Illes Balears','Jaén','La Rioja',
+        'Las Palmas','León','Lleida','Lugo','Madrid','Málaga','Murcia','Navarra','Ourense','Palencia',
+        'Pontevedra','Salamanca','Santa Cruz de Tenerife','Segovia','Sevilla','Soria','Tarragona',
+        'Teruel','Toledo','Valencia','Valladolid','Zamora','Zaragoza','Ceuta','Melilla'
+    ];
+    $haystack = mb_strtolower($venue, 'UTF-8');
+    foreach ($known as $province) {
+        if (mb_stripos($haystack, $province, 0, 'UTF-8') !== false) return $province;
+    }
+    $parts = array_values(array_filter(array_map('trim', explode(',', $venue))));
+    while ($parts && in_array(mb_strtolower(end($parts), 'UTF-8'), ['españa','spain','es'], true)) array_pop($parts);
+    return $parts ? (string)end($parts) : 'Provincia por confirmar';
 }
 
 function smtp_read($fp): string {
@@ -62,7 +91,7 @@ function smtp_cmd($fp, string $cmd, array $codes): string {
  * Envía un mensaje de texto sin adjuntos.
  * Los mensajes a las parejas se activarán en la fase de aprobación del presupuesto.
  */
-function smtp_send_message(string $to, string $subject, string $body, string $replyTo = ''): bool {
+function smtp_send_message(string $to, string $subject, string $body, string $replyTo = '', array $attachments = []): bool {
     $host = (string)cfg('smtp_host', '');
     $user = (string)cfg('smtp_user', '');
     $pass = (string)cfg('smtp_password', '');
@@ -106,11 +135,33 @@ function smtp_send_message(string $to, string $subject, string $body, string $re
         if ($replyTo) $headers .= "Reply-To: " . $replyTo . "\r\n";
         $headers .= "Subject: " . $encodedSubject . "\r\n";
         $headers .= "MIME-Version: 1.0\r\n";
-        $headers .= "Content-Type: text/plain; charset=UTF-8\r\n";
-        $headers .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
         $normalizedBody = str_replace(["\r\n", "\r"], "\n", $body);
         $normalizedBody = str_replace("\n", "\r\n", $normalizedBody);
-        $message = $headers . $normalizedBody . "\r\n";
+        if ($attachments) {
+            $boundary = '=_LBDT_' . bin2hex(random_bytes(12));
+            $headers .= 'Content-Type: multipart/mixed; boundary="' . $boundary . '"' . "\r\n\r\n";
+            $message = '--' . $boundary . "\r\n";
+            $message .= "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n";
+            $message .= $normalizedBody . "\r\n";
+            foreach ($attachments as $attachment) {
+                $filename = (string)($attachment['filename'] ?? 'documento.pdf');
+                $asciiFilename = function_exists('iconv') ? iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $filename) : $filename;
+                $asciiFilename = preg_replace('/[^A-Za-z0-9._-]/', '_', (string)$asciiFilename);
+                $mime = (string)($attachment['mime'] ?? 'application/octet-stream');
+                $content = (string)($attachment['content'] ?? '');
+                $message .= '--' . $boundary . "\r\n";
+                $message .= 'Content-Type: ' . $mime . '; name="' . $asciiFilename . '"' . "\r\n";
+                $message .= "Content-Transfer-Encoding: base64\r\n";
+                $message .= 'Content-Disposition: attachment; filename="' . $asciiFilename . '"' . "\r\n\r\n";
+                $message .= chunk_split(base64_encode($content), 76, "\r\n") . "\r\n";
+            }
+            $message .= '--' . $boundary . "--\r\n";
+        } else {
+            $headers .= "Content-Type: text/plain; charset=UTF-8\r\n";
+            $headers .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+            $message = $normalizedBody . "\r\n";
+        }
+        $message = $headers . $message;
         $message = preg_replace('/(^|\r\n)\./', '$1..', $message);
         fwrite($fp, $message . ".\r\n");
         smtp_expect($fp, [250]);
@@ -121,7 +172,7 @@ function smtp_send_message(string $to, string $subject, string $body, string $re
     }
 }
 
-function send_templated_email(string $templateKey, string $to, array $variables, array $overrides = []): bool {
+function send_templated_email(string $templateKey, string $to, array $variables, array $overrides = [], array $attachments = []): bool {
     $templates = get_email_templates();
     $template = $templates[$templateKey] ?? null;
     if (!is_array($template)) throw new RuntimeException('No se encuentra la plantilla de correo solicitada.');
@@ -131,7 +182,8 @@ function send_templated_email(string $templateKey, string $to, array $variables,
         $to,
         render_email_template($subjectTemplate, $variables),
         render_email_template($bodyTemplate, $variables),
-        (string)($variables['email'] ?? '')
+        (string)($variables['email'] ?? ''),
+        $attachments
     );
 }
 
@@ -143,7 +195,8 @@ function smtp_send_request(array $r): bool {
         'nombre_pareja' => $r['couple_name'] ?? '',
         'email' => $r['email'] ?? '',
         'telefono' => $r['phone'] ?? '',
-        'fecha_boda' => $r['wedding_date'] ?? '',
+        'fecha_boda' => lbdt_format_date($r['wedding_date'] ?? ''),
+        'provincia' => lbdt_province_from_venue((string)($r['venue'] ?? '')),
         'lugar' => $r['venue'] ?? '',
         'modalidad' => $r['performance'] ?? '',
         'invitados' => $r['guests'] ?? '',
