@@ -34,6 +34,13 @@ function get_email_templates(): array {
     if (($templates['admin_new_request']['subject'] ?? '') === 'Nueva solicitud de presupuesto · {{nombre_pareja}}') {
         $templates['admin_new_request']['subject'] = $defaults['admin_new_request']['subject'];
     }
+    if (isset($templates['budget_to_couple']['body'])) {
+        $templates['budget_to_couple']['body'] = str_replace(
+            'mediante el enlace incluido en este correo.',
+            'respondiendo a este correo e indicándonos si aceptáis o rechazáis la propuesta.',
+            (string)$templates['budget_to_couple']['body']
+        );
+    }
     return $templates;
 }
 
@@ -59,12 +66,20 @@ function lbdt_province_from_venue(string $venue): string {
         'Pontevedra','Salamanca','Santa Cruz de Tenerife','Segovia','Sevilla','Soria','Tarragona',
         'Teruel','Toledo','Valencia','Valladolid','Zamora','Zaragoza','Ceuta','Melilla'
     ];
-    $haystack = mb_strtolower($venue, 'UTF-8');
+    $haystack = function_exists('mb_strtolower') ? mb_strtolower($venue, 'UTF-8') : strtolower($venue);
     foreach ($known as $province) {
-        if (mb_stripos($haystack, $province, 0, 'UTF-8') !== false) return $province;
+        $position = function_exists('mb_stripos')
+            ? mb_stripos($haystack, $province, 0, 'UTF-8')
+            : stripos($haystack, $province);
+        if ($position !== false) return $province;
     }
     $parts = array_values(array_filter(array_map('trim', explode(',', $venue))));
-    while ($parts && in_array(mb_strtolower(end($parts), 'UTF-8'), ['españa','spain','es'], true)) array_pop($parts);
+    while ($parts) {
+        $last = (string)end($parts);
+        $lastLower = function_exists('mb_strtolower') ? mb_strtolower($last, 'UTF-8') : strtolower($last);
+        if (!in_array($lastLower, ['españa','spain','es'], true)) break;
+        array_pop($parts);
+    }
     return $parts ? (string)end($parts) : 'Provincia por confirmar';
 }
 
