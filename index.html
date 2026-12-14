@@ -75,7 +75,7 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
     <div class="field age-field"><label>Rango de edad predominante</label><div class="age-range"><input id="ageFrom" type="number" min="0" max="120" maxlength="3" placeholder="Desde" aria-label="Edad desde" oninput="if(this.value.length>3)this.value=this.value.slice(0,3)"><span>a</span><input id="ageTo" type="number" min="0" max="120" maxlength="3" placeholder="Hasta" aria-label="Edad hasta" oninput="if(this.value.length>3)this.value=this.value.slice(0,3)"></div></div>
     <div class="field"><label for="nationality">Nacionalidad predominante de los invitados</label><input id="nationality" placeholder="Opcional"></div>
    </div>
-   <div class="warning" id="guestWarning">Para más de 500 invitados, contactad directamente. No se generará presupuesto automático.</div>
+   <div class="warning" id="guestWarning">Contactad directamente en caso de ser más de 500 invitados. No se generará presupuesto automático.</div>
   </section>
   <section class="panel">
    <div class="section"><div class="num">04</div><div><h2>Actuación</h2><p>¿En qué momento queréis que actúe la banda?</p></div></div>
@@ -210,6 +210,7 @@ const emailTemplateDefs=[
  {key:'invoice_details',title:'Solicitud de datos de facturación',description:'Plantilla para pedir los datos necesarios para la factura de reserva.'}
 ];
 let extrasConfig=[{name:'Extra 1',price:0},{name:'Extra 2',price:0},{name:'Extra 3',price:0},{name:'Extra 4',price:0}];
+let guestLimitExceeded=false;
 let requests=[];
 requests.forEach(r=>{if(r.budgetLines&&!r.originalBudgetLines)r.originalBudgetLines={...r.budgetLines};if(r.originalVatRate==null)r.originalVatRate=r.vatRate??prices.vat;});
 let selected=null, requestId=1;
@@ -221,7 +222,7 @@ function act(){return document.querySelector('[name="act"]:checked').value}funct
 function addMinutes(time,mins){if(!time)return '—';let [h,m]=time.split(':').map(Number),total=(h*60+m+mins)%(24*60);return String(Math.floor(total/60)).padStart(2,'0')+':'+String(total%60).padStart(2,'0')}
 function calc(){
  const guests=Number(val('guests'))||0,warning=$('guestWarning');
- if(warning)warning.classList.toggle('show',guests>500);
+ if(warning)warning.classList.toggle('show',guests>500||guestLimitExceeded);
  const ceremony=val('time'),same=$('samePlace').checked;
  $('sGuests').textContent=ceremony?addMinutes(ceremony,-30):'—';
  $('sCeremony').textContent=ceremony||'—';
@@ -239,7 +240,7 @@ $('samePlace').onchange=()=>{$('ceremonyBox').hidden=$('samePlace').checked;calc
 $('availability').onchange=()=>{$('logisticsBox').hidden=$('availability').value!=='more';calc()};
 $('venue').addEventListener('input',()=>{selected=null;calc();clearTimeout(venueSearchTimer);const q=$('venue').value.trim(),box=$('suggestions');box.innerHTML='';box.hidden=true;if(q.length<3)return;venueSearchTimer=setTimeout(async()=>{try{if(venueSearchAbort)venueSearchAbort.abort();venueSearchAbort=new AbortController();const r=await fetch('/api/maps/autocomplete?input='+encodeURIComponent(q),{signal:venueSearchAbort.signal});const data=await r.json();if(!r.ok)throw new Error(data.error||'Buscador no disponible');box.innerHTML='';(data.suggestions||[]).forEach(place=>{const b=document.createElement('button');const strong=document.createElement('b');strong.textContent=place.text; b.appendChild(strong);b.onclick=()=>{box.hidden=true;$('venue').value=place.text;selected={name:place.text};$('status').textContent='Lugar seleccionado correctamente.';calc();};box.appendChild(b)});box.hidden=!(data.suggestions||[]).length;}catch(e){if(e.name!=='AbortError'){$('status').textContent=e.message;}}},280)});
 document.addEventListener('click',e=>{if(!e.target.closest('.autocomplete'))$('suggestions').hidden=true});
-document.querySelectorAll('input,select,textarea').forEach(el=>el.addEventListener('change',calc));$('guests').addEventListener('input',calc);document.querySelectorAll('[name="act"],[name="access"]').forEach(el=>el.addEventListener('change',calc));
+document.querySelectorAll('input,select,textarea').forEach(el=>el.addEventListener('change',calc));$('guests').addEventListener('input',()=>{const attempted=Number(val('guests'))>500;if(attempted){guestLimitExceeded=true;$('guests').value='500';}else{guestLimitExceeded=false;}calc();});document.querySelectorAll('[name="act"],[name="access"]').forEach(el=>el.addEventListener('change',calc));
 function switchView(which){let admin=which==='admin';$('publicView').hidden=admin;$('adminView').hidden=!admin;$('publicNav').classList.toggle('active',!admin);$('adminNav').classList.toggle('active',admin)}
 async function api(url,options={}){const r=await fetch(url,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});if(!r.ok){let d={};try{d=await r.json()}catch{}throw new Error(d.error||'Error de comunicación');}return r.status===204?null:r.json();}
 async function loadPublicConfig(){try{const c=await api('/api/public/config');if(Array.isArray(c.extras)){extrasConfig=c.extras;renderPublicExtras();}if(c.texts){if(c.texts.title)$('publicTitle').textContent=c.texts.title;if(c.texts.intro)$('publicIntro').textContent=c.texts.intro;if(c.texts.submit)$('submit').textContent=c.texts.submit;if(c.texts.access){const n=document.querySelector('.notice strong');if(n)n.nextSibling.textContent=' '+c.texts.access;}if(c.texts.sound)document.querySelectorAll('.notice')[1].textContent=c.texts.sound;if(c.texts.schedule)document.querySelector('.schedule-note').textContent=c.texts.schedule;}if(c.questions){const q=c.questions;const labelMap={couple:'qCouple',email:'qEmail',phone:'qPhone',date:'qDate',venue:'qVenue',guests:'qGuests',space:'qSpace',availability:'qAvailability'};for(const [id,key] of Object.entries(labelMap)){const el=document.querySelector('label[for="'+id+'"]');if(el&&q[key])el.textContent=q[key];}if(q.qOrganizer){const org=document.querySelector('label.checkline');if(org)org.lastChild.textContent=' '+q.qOrganizer;}}calc();}catch(e){console.error('No se pudo cargar la configuración pública:',e.message);}}
@@ -383,7 +384,7 @@ $('submit').onclick=async()=>{
  if($('organizer').checked&&!val('organizerName'))missing.push('organizerName');if(!$('samePlace').checked&&!val('ceremony'))missing.push('ceremony');if(val('availability')==='more'&&!val('logisticsNotes'))missing.push('logisticsNotes');
  const ageFrom=val('ageFrom'),ageTo=val('ageTo');
  if((ageFrom&&!ageTo)||(!ageFrom&&ageTo)||(ageFrom&&ageTo&&Number(ageTo)<=Number(ageFrom))){$('status').textContent='Revisa el rango de edad: indica las dos edades y asegúrate de que la edad de la derecha sea superior a la de la izquierda.';$('ageFrom').style.borderColor='var(--red)';$('ageTo').style.borderColor='var(--red)';return}
- if(Number(val('guests'))>500){$('status').textContent='Para más de 500 invitados, contactad directamente. No se genera la solicitud automática.';return}
+ if(guestLimitExceeded||Number(val('guests'))>500){$('guestWarning').classList.add('show');$('status').textContent='Contactad directamente en caso de ser más de 500 invitados. No se genera la solicitud automática.';return}
  if(!selected)missing.push('venue');if(missing.length){$('status').textContent='Completa los campos obligatorios pendientes.';missing.forEach(id=>$(id).style.borderColor='var(--red)');return}
  const ceremony=val('time'),same=$('samePlace').checked,cocktailTime=ceremony?addMinutes(ceremony,same?60:90):'',banquet=cocktailTime?addMinutes(cocktailTime,90):'',bandTime=banquet?addMinutes(banquet,150):'';
  const interventionTime=act()==='barra'?bandTime:cocktailTime;
