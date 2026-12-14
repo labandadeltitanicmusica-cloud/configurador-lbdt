@@ -236,7 +236,7 @@ function calc(){
  let pre=band+sound+travel+diet+hotel+log+extrasTotal;
  let ddate=val('date')?new Date(val('date')+'T12:00:00'):null,limit=new Date();limit.setMonth(limit.getMonth()+6);
  let eligible=ddate&&ddate>limit,discount=eligible?pre*prices.discount/100:0,base=Math.max(0,pre-discount),vat=base*prices.vat/100,total=base+vat;
- $('band').textContent=euro(band);$('sound').textContent=euro(sound);$('km').textContent=selected?km+' km':'— km';$('travel').textContent=selected?euro(travel):'— €';$('travelLine').textContent=euro(travel);$('diet').textContent=euro(diet);$('hotel').textContent=euro(hotel);$('logistics').textContent=euro(log);$('extras').textContent=euro(extrasTotal);$('extrasLabel').textContent=extraNames.length?extraNames.join(', '):'No se requieren';
+ $('band').textContent=euro(band);$('sound').textContent=euro(sound);$('km').textContent=selected?km+' km':'— km';$('travelLine').textContent=euro(travel);$('diet').textContent=euro(diet);$('hotel').textContent=euro(hotel);$('logistics').textContent=euro(log);$('extras').textContent=euro(extrasTotal);$('extrasLabel').textContent=extraNames.length?extraNames.join(', '):'No se requieren';
  if(eligible){$('discountLine')?.removeAttribute('hidden')}else{$('discountLine')?.setAttribute('hidden','')}
  $('base').textContent=euro(base);$('vat').textContent=euro(vat);$('total').textContent=euro(total);$('deposit').textContent=euro(total*prices.deposit/100);
  // Horarios orientativos: intervalos consecutivos establecidos por el usuario.
