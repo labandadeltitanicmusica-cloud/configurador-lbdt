@@ -72,7 +72,7 @@ function google_upload_pdf(string $folder,string $filename,string $pdf): ?string
     $d=json_decode((string)$raw,true);if($status<200||$status>=300)throw new RuntimeException('Google Drive no pudo guardar el PDF.');return $d['id']??null;
 }
 function google_sync_request(array $row): array {
-    $tokens=google_tokens();if(!$tokens)return ['folder'=>null,'sheet_row'=>null];$root=(string)cfg('google_drive_root_folder_id','');if(!$root){$root=db_setting('google_drive_root_folder_id','');}if(!$root){$res=google_resource_setup();$root=$res['root'];}
+    $tokens=google_tokens();if(!$tokens)return ['folder'=>null,'sheet_row'=>null];$root=(string)db_setting('google_drive_root_folder_id','');if(!$root){$root=(string)cfg('google_drive_root_folder_id','');}if(!$root){$res=google_resource_setup();$root=$res['root'];}
     $date=substr((string)$row['wedding_date'],0,10);$folderName=$date.' · '.$row['couple_name'];
     $query="mimeType='application/vnd.google-apps.folder' and name='".str_replace("'","\\'",$folderName)."' and trashed=false and '".addslashes($root)."' in parents";
     $found=google_api('GET','https://www.googleapis.com/drive/v3/files?q='.rawurlencode($query).'&fields=files(id,name)&pageSize=5');$folder=$found['files'][0]['id']??null;
