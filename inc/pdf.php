@@ -46,6 +46,118 @@ function pdf_wrapped_lines(string $text, int $maxChars=78): array {
     if ($text === '') return [];
     return explode("\n", wordwrap($text, $maxChars, "\n", true));
 }
+function pdf_helvetica_width_units(string $text): int {
+    static $widths = [
+        32=>278,33=>278,34=>355,35=>556,36=>556,37=>889,38=>667,39=>191,40=>333,41=>333,
+        42=>389,43=>584,44=>278,45=>333,46=>278,47=>278,
+        48=>556,49=>556,50=>556,51=>556,52=>556,53=>556,54=>556,55=>556,56=>556,57=>556,
+        58=>278,59=>278,60=>584,61=>584,62=>584,63=>556,64=>1015,
+        65=>667,66=>667,67=>722,68=>722,69=>667,70=>611,71=>778,72=>722,73=>278,74=>500,
+        75=>667,76=>556,77=>833,78=>722,79=>778,80=>667,81=>778,82=>722,83=>667,84=>611,
+        85=>722,86=>667,87=>944,88=>667,89=>667,90=>611,
+        91=>278,92=>278,93=>278,94=>469,95=>556,96=>333,
+        97=>556,98=>556,99=>500,100=>556,101=>556,102=>278,103=>556,104=>556,105=>222,106=>222,
+        107=>500,108=>222,109=>833,110=>556,111=>556,112=>556,113=>556,114=>333,115=>500,116=>278,
+        117=>556,118=>500,119=>722,120=>500,121=>500,122=>500,123=>334,124=>260,125=>334,126=>584
+    ];
+    $encoded = $text;
+    if (function_exists('iconv')) {
+        $converted = iconv('UTF-8', 'Windows-1252//TRANSLIT//IGNORE', $text);
+        if ($converted !== false) $encoded = $converted;
+    }
+    $sum = 0;
+    for ($i=0; $i<strlen($encoded); $i++) {
+        $code = ord($encoded[$i]);
+        $sum += $widths[$code] ?? 556;
+    }
+    return $sum;
+}
+function pdf_text_width_points(string $text, int $size): float {
+    return pdf_helvetica_width_units($text) * $size / 1000;
+}
+function pdf_wrap_to_width(string $text, float $maxWidth, int $size): array {
+    $words = preg_split('/\\s+/', trim(preg_replace('/\\s+/', ' ', $text))) ?: [];
+    $lines = [];
+    $line = '';
+    foreach ($words as $word) {
+        $candidate = $line === '' ? $word : $line.' '.$word;
+        if ($line !== '' && pdf_text_width_points($candidate, $size) > $maxWidth) {
+            $lines[] = $line;
+            $line = $word;
+        } else {
+            $line = $candidate;
+        }
+    }
+    if ($line !== '') $lines[] = $line;
+    return $lines;
+}
+function pdf_justified_line_cmd(
+    float $x, float $y, float $width, int $size, string $text,
+    string $font='F1', array $rgb=[0.12,0.13,0.14]
+): string {
+    $encoded = $text;
+    if (function_exists('iconv')) {
+        $converted = iconv('UTF-8', 'Windows-1252//TRANSLIT//IGNORE', $text);
+        if ($converted !== false) $encoded = $converted;
+    }
+    $spaces = substr_count($encoded, ' ');
+    if ($spaces < 1) return pdf_text_cmd($x, $y, $size, $text, $font, $rgb);
+    $wordSpace = max(0, ($width - pdf_text_width_points($text, $size)) / $spaces);
+    return sprintf(
+        "BT /%s %d Tf %.3f Tw %.3f %.3f %.3f rg 1 0 0 1 %.2f %.2f Tm (%s) Tj 0 Tw ET\\n",
+        $font, $size, $wordSpace, $rgb[0], $rgb[1], $rgb[2], $x, $y, pdf_text($text)
+    );
+}
+function pdf_draw_justified_paragraph(
+    string &$cmd, float $x, float $y, int $size, string $text,
+    float $width, string $font='F1', array $rgb=[0.12,0.13,0.14],
+    float $leading=10, bool $justifyLastLine=false
+): float {
+    $lines = pdf_wrap_to_width($text, $width, $size);
+    $last = count($lines) - 1;
+    foreach ($lines as $index => $line) {
+        if ($justifyLastLine || $index < $last) {
+            $cmd .= pdf_justified_line_cmd($x, $y, $width, $size, $line, $font, $rgb);
+        } else {
+            $cmd .= pdf_text_cmd($x, $y, $size, $line, $font, $rgb);
+        }
+        $y -= $leading;
+    }
+    return $y;
+}
+function pdf_request_form_data(array $request): array {
+    $form = $request['form_json'] ?? [];
+    if (is_string($form)) {
+        $decoded = json_decode($form, true);
+        $form = is_array($decoded) ? $decoded : [];
+    }
+    return is_array($form) ? $form : [];
+}
+function pdf_selected_extra_items(array $request, array $budget): array {
+    $form = pdf_request_form_data($request);
+    $selectedText = trim((string)($form['Extras seleccionados'] ?? ''));
+    if ($selectedText === '' || $selectedText === 'No se requieren') return [];
+    $selectedNames = array_values(array_filter(array_map('trim', explode(',', $selectedText))));
+    $available = function_exists('db_setting') ? (db_setting('ui_extras', []) ?: []) : [];
+    $items = [];
+    $sum = 0.0;
+    foreach ($available as $extra) {
+        $name = trim((string)($extra['name'] ?? ''));
+        if ($name !== '' && in_array($name, $selectedNames, true)) {
+            $price = (float)($extra['price'] ?? 0);
+            $items[] = [$name, $price];
+            $sum += $price;
+        }
+    }
+    $total = (float)($budget['extras'] ?? 0);
+    if (!$items) {
+        $items[] = [$selectedText, $total];
+        return $items;
+    }
+    $difference = $total - $sum;
+    if (abs($difference) > 0.009) $items[] = ['Ajuste de extras', $difference];
+    return $items;
+}
 function pdf_draw_wrapped_text(
     string &$cmd,
     float $x,
@@ -103,6 +215,12 @@ function make_budget_pdf(array $request, array $budget): string {
     $performance = trim((string)($request['performance'] ?? ''));
     $interventionTime = trim((string)($request['intervention_time'] ?? ''));
     $requestId = (string)($request['id'] ?? '');
+    $formData = pdf_request_form_data($request);
+    $guestCount = (int)($request['guests'] ?? ($formData['Invitados'] ?? 0));
+    $spaceType = trim((string)($request['space_type'] ?? ($formData['Tipo de espacio'] ?? '')));
+    $spaceLabel = stripos($spaceType, 'exterior') === 0 ? 'Exterior' : 'Interior';
+    $extraItems = pdf_selected_extra_items($request, $budget);
+    $documentTitle = 'Presupuesto para '.$couple.' - '.$date;
 
     $cmd = '';
     // Cabecera corporativa.
@@ -110,6 +228,7 @@ function make_budget_pdf(array $request, array $budget): string {
     $cmd .= pdf_rect_cmd(0, 740, 595, 4, [0.85,0.66,0.31]);
     $cmd .= pdf_text_cmd(42, 803, 18, 'LA BANDA DEL TITANIC', 'F2', [0.96,0.95,0.91]);
     $cmd .= pdf_text_cmd(42, 782, 9, 'Banda de Versiones - Bodas & Eventos', 'F1', [0.83,0.81,0.76]);
+    $cmd .= pdf_text_cmd(42, 767, 8, 'hola@labandadeltitanic.com', 'F1', [0.83,0.81,0.76]);
     $cmd .= pdf_text_cmd(405, 803, 11, 'PRESUPUESTO #'.$requestId, 'F2', [0.94,0.76,0.43]);
 
     // Datos de la celebración.
@@ -134,7 +253,7 @@ function make_budget_pdf(array $request, array $budget): string {
     // Presupuesto en cinco partidas principales.
     $tableY = $detailY - 22;
     $cmd .= pdf_text_cmd(42, $tableY, 9, 'CONCEPTO', 'F2', [0.42,0.36,0.27]);
-    $cmd .= pdf_text_cmd(462, $tableY, 9, 'IMPORTE', 'F2', [0.42,0.36,0.27]);
+    $cmd .= pdf_text_right_cmd(553, $tableY, 9, 'IMPORTE', 'F2', [0.42,0.36,0.27]);
     $cmd .= pdf_line_cmd(42, $tableY-9, 553, $tableY-9, [0.80,0.81,0.82], 0.7);
     $y = $tableY - 29;
 
@@ -145,13 +264,14 @@ function make_budget_pdf(array $request, array $budget): string {
     $y -= 22;
 
     // 2. Equipos de Sonido e Iluminación.
-    $cmd .= pdf_text_cmd(42, $y, 9, 'Equipos de Sonido & Iluminación', 'F1', [0.17,0.18,0.19]);
+    $soundLabel = 'Equipos de Sonido & Iluminación - '.$guestCount.' invitados · '.$spaceLabel;
+    $soundNextY = pdf_draw_wrapped_text($cmd, 42, $y, 8, $soundLabel, 'F1', [0.17,0.18,0.19], 76, 10);
     $cmd .= pdf_text_right_cmd(553, $y, 9, pdf_money($budget['sound'] ?? 0), 'F1', [0.17,0.18,0.19]);
-    $cmd .= pdf_line_cmd(42, $y-7, 553, $y-7, [0.91,0.91,0.91], 0.35);
-    $y -= 22;
+    $cmd .= pdf_line_cmd(42, $soundNextY+3, 553, $soundNextY+3, [0.91,0.91,0.91], 0.35);
+    $y = $soundNextY - 12;
 
     // 3. Gastos Directos, con el desglose de sus cuatro conceptos.
-    $cmd .= pdf_text_cmd(42, $y, 9, 'Gastos Directos', 'F2', [0.17,0.18,0.19]);
+    $cmd .= pdf_text_cmd(42, $y, 9, 'Gastos Directos', 'F1', [0.17,0.18,0.19]);
     $cmd .= pdf_text_right_cmd(553, $y, 9, pdf_money($directExpenses), 'F2', [0.17,0.18,0.19]);
     $y -= 18;
     $directItems = [
@@ -161,18 +281,24 @@ function make_budget_pdf(array $request, array $budget): string {
         ['Dietas', (float)($budget['diet'] ?? 0)]
     ];
     foreach ($directItems as [$label, $amount]) {
-        $cmd .= pdf_text_cmd(55, $y, 8, $label, 'F1', [0.40,0.41,0.42]);
-        $cmd .= pdf_text_right_cmd(553, $y, 8, pdf_money($amount), 'F1', [0.40,0.41,0.42]);
-        $y -= 14;
+        $cmd .= pdf_text_cmd(55, $y, 7, $label, 'F1', [0.40,0.41,0.42]);
+        $cmd .= pdf_text_right_cmd(553, $y, 7, pdf_money($amount), 'F1', [0.40,0.41,0.42]);
+        $y -= 12;
     }
     $cmd .= pdf_line_cmd(42, $y+4, 553, $y+4, [0.91,0.91,0.91], 0.35);
     $y -= 12;
 
-    // 4. Extras.
+    // 4. Extras: desglose de los seleccionados cuando los haya.
     $cmd .= pdf_text_cmd(42, $y, 9, 'Extras', 'F1', [0.17,0.18,0.19]);
     $cmd .= pdf_text_right_cmd(553, $y, 9, pdf_money($budget['extras'] ?? 0), 'F1', [0.17,0.18,0.19]);
-    $cmd .= pdf_line_cmd(42, $y-7, 553, $y-7, [0.91,0.91,0.91], 0.35);
-    $y -= 22;
+    $y -= 16;
+    foreach ($extraItems as [$extraName, $extraPrice]) {
+        $cmd .= pdf_text_cmd(55, $y, 7, (string)$extraName, 'F1', [0.40,0.41,0.42]);
+        $cmd .= pdf_text_right_cmd(553, $y, 7, pdf_money($extraPrice), 'F1', [0.40,0.41,0.42]);
+        $y -= 12;
+    }
+    $cmd .= pdf_line_cmd(42, $y+4, 553, $y+4, [0.91,0.91,0.91], 0.35);
+    $y -= 10;
 
     // 5. Descuento por reserva anticipada: detalle pequeño solo cuando se aplica.
     $discountLabel = 'Descuento*';
@@ -204,22 +330,23 @@ function make_budget_pdf(array $request, array $budget): string {
     $cmd .= pdf_rect_cmd(42, $reserveY+128, 511, 4, [0.85,0.66,0.31]);
     $cmd .= pdf_text_cmd(57, $reserveY+109, 11, 'RESERVA', 'F2', [0.95,0.78,0.48]);
     $reservationText = 'Para la reserva de la fecha será necesario realizar un anticipo del '.number_format($depositRate,0).' % tras la comprobación de la disponibilidad de la fecha por nuestra parte y emisión de la factura correspondiente.';
-    pdf_draw_wrapped_text($cmd, 57, $reserveY+89, 8, $reservationText, 'F1', [0.95,0.94,0.91], 104, 11);
-    $cmd .= pdf_text_cmd(57, $reserveY+53, 8, 'Base del anticipo', 'F1', [0.95,0.94,0.91]);
+    pdf_draw_justified_paragraph($cmd, 57, $reserveY+89, 8, $reservationText, 481, 'F1', [0.95,0.94,0.91], 10, false);
+    $vatLabel = 'IVA ('.number_format($vatRate,0,',','.').'%)';
+    $cmd .= pdf_text_cmd(350, $reserveY+53, 8, 'Base', 'F1', [0.95,0.94,0.91]);
     $cmd .= pdf_text_right_cmd(538, $reserveY+53, 8, pdf_money($depositBase), 'F1', [0.95,0.94,0.91]);
-    $cmd .= pdf_text_cmd(57, $reserveY+39, 8, 'IVA del anticipo', 'F1', [0.95,0.94,0.91]);
+    $cmd .= pdf_text_cmd(350, $reserveY+39, 8, $vatLabel, 'F1', [0.95,0.94,0.91]);
     $cmd .= pdf_text_right_cmd(538, $reserveY+39, 8, pdf_money($depositVat), 'F1', [0.95,0.94,0.91]);
-    $cmd .= pdf_text_cmd(57, $reserveY+23, 9, 'Total del anticipo', 'F2', [0.95,0.94,0.91]);
+    $cmd .= pdf_text_cmd(350, $reserveY+23, 9, 'Total', 'F2', [0.95,0.94,0.91]);
     $cmd .= pdf_text_right_cmd(538, $reserveY+23, 9, pdf_money($depositTotal), 'F2', [0.95,0.94,0.91]);
 
     // Condiciones de pago y reserva.
     $footerY = $reserveY - 25;
     $cmd .= pdf_text_cmd(42, $footerY, 8, 'El 80 % restante será abonado la semana previa a la fecha.', 'F1', [0.30,0.31,0.32]);
     $footerY -= 15;
-    $footerY = pdf_draw_wrapped_text(
-        $cmd, 42, $footerY, 8,
+    $footerY = pdf_draw_justified_paragraph(
+        $cmd, 42, $footerY, 7,
         'La fecha no quedará reservada hasta confirmar personalmente la disponibilidad, emitir la factura correspondiente y recibir el justificante del pago de la misma.',
-        'F1', [0.30,0.31,0.32], 112, 10
+        511, 'F1', [0.30,0.31,0.32], 9, false
     );
     $cmd .= pdf_line_cmd(42, 38, 553, 38, [0.84,0.67,0.35], 0.8);
     $cmd .= pdf_text_cmd(42, 23, 7, 'La Banda del Titanic · Desarrollado por Guille Manzanares', 'F1', [0.43,0.44,0.45]);
@@ -227,9 +354,10 @@ function make_budget_pdf(array $request, array $budget): string {
     $objects = [];
     $objects[] = '<< /Type /Catalog /Pages 2 0 R >>';
     $objects[] = '<< /Type /Pages /Kids [3 0 R] /Count 1 >>';
-    $objects[] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>';
+    $objects[] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 8 0 R >>';
     $objects[] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
     $objects[] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+    $objects[] = '<< /Title ('.pdf_text($documentTitle).') /Author (La Banda del Titanic) /Creator (La Banda del Titanic) >>';
     $objects[] = '<< /Length '.strlen($cmd)." >>\nstream\n".$cmd."endstream";
     $pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
     $offsets = [0];
@@ -240,6 +368,6 @@ function make_budget_pdf(array $request, array $budget): string {
     $xref = strlen($pdf);
     $pdf .= "xref\n0 ".(count($objects)+1)."\n0000000000 65535 f \n";
     for ($i=1; $i<count($offsets); $i++) $pdf .= sprintf('%010d 00000 n ', $offsets[$i])."\n";
-    $pdf .= "trailer\n<< /Size ".(count($objects)+1)." /Root 1 0 R >>\nstartxref\n".$xref."\n%%EOF";
+    $pdf .= "trailer\n<< /Size ".(count($objects)+1)." /Root 1 0 R /Info 7 0 R >>\nstartxref\n".$xref."\n%%EOF";
     return $pdf;
 }
