@@ -166,9 +166,11 @@ function make_budget_pdf(array $request, array $budget): string {
         $y = pdf_draw_wrapped_text(
             $cmd, 52, $y, 7,
             '* -10% en el precio de la Banda de Versiones realizando la reserva con más de 6 meses de antelación.',
-            'F1', [0.40,0.41,0.42], 118, 9
+            'F1', [0.40,0.41,0.42], 65, 9
         );
     }
+    // Separación visual para que la nota no invada el recuadro de totales.
+    $y -= 12;
 
     // Resumen económico.
     $cmd .= pdf_rect_cmd(345, $y-72, 208, 82, [0.96,0.95,0.92]);
