@@ -63,7 +63,7 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
   <section class="panel">
    <div class="section"><div class="num">03</div><div><h2>Actuación y montaje</h2><p>Información para preparar el equipo y organizar la actuación</p></div></div>
    <div class="grid">
-    <div class="field"><label for="guests">Número aproximado de invitados *</label><input id="guests" type="number" min="1" step="1" placeholder="Ej. 180" aria-describedby="guestWarning"></div>
+    <div class="field"><label for="guests">Número aproximado de invitados *</label><input id="guests" type="number" min="1" step="1" placeholder="Ej. 180" aria-describedby="guestWarning"><div class="warning" id="guestWarning" role="alert">Para más de 500 invitados, contactad directamente.</div></div>
     <div class="field"><label for="space">Tipo de espacio *</label><select id="space"><option value="">Selecciona…</option><option>Interior</option><option>Exterior con Plan B interior</option><option>Exterior sin Plan B interior</option></select></div>
     <div class="field full"><label>Acceso *</label><div class="choicegrid">
      <label class="choice"><input type="radio" name="access" value="Sencillo" checked><b>Sencillo</b><small>Sin barreras y al lado del acceso para descarga.</small></label>
@@ -75,7 +75,7 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
     <div class="field age-field"><label>Rango de edad predominante</label><div class="age-range"><input id="ageFrom" type="number" min="0" max="120" maxlength="3" placeholder="Desde" aria-label="Edad desde" oninput="if(this.value.length>3)this.value=this.value.slice(0,3)"><span>a</span><input id="ageTo" type="number" min="0" max="120" maxlength="3" placeholder="Hasta" aria-label="Edad hasta" oninput="if(this.value.length>3)this.value=this.value.slice(0,3)"></div></div>
     <div class="field"><label for="nationality">Nacionalidad predominante de los invitados</label><input id="nationality" placeholder="Opcional"></div>
    </div>
-   <div class="warning" id="guestWarning">Contactad directamente en caso de ser más de 500 invitados. No se generará presupuesto automático.</div>
+
   </section>
   <section class="panel">
    <div class="section"><div class="num">04</div><div><h2>Actuación</h2><p>¿En qué momento queréis que actúe la banda?</p></div></div>
