@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>La Banda del Titanic · Configurador y administración</title>
+<title>Solicitud de presupuesto · La Banda del Titanic</title>
 <style>
 :root{--bg:#111214;--panel:#1b1e21;--panel2:#24282c;--line:#383d43;--text:#f6f2eb;--muted:#aaa49a;--gold:#d8aa55;--gold2:#f0ca7d;--green:#8bc2a0;--red:#e78b80}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 12% 0%,#30271b 0,transparent 34%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
@@ -39,7 +39,7 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
 </header>
 <main>
 <div id="publicView">
- <div class="intro"><div class="eyebrow">Música en directo para vuestro gran día</div><h1 id="publicTitle">Cuéntanos cómo será vuestra boda</h1><p id="publicIntro">Contadnos cómo será vuestra celebración. Revisaremos los detalles y os enviaremos personalmente la propuesta junto con la disponibilidad de la fecha.</p></div>
+ <div class="intro"><div class="eyebrow">Música en directo para vuestro gran día</div><h1 id="publicTitle">Solicitud de presupuesto</h1><p id="publicIntro">Contadnos cómo será vuestra celebración. Revisaremos los detalles y os enviaremos personalmente la propuesta junto con la disponibilidad de la fecha.</p></div>
  <div class="layout"><div>
   <section class="panel">
    <div class="section"><div class="num">01</div><div><h2 id="contactHeading">Contacto</h2><p id="contactSub">Datos de la pareja o de la persona organizadora</p></div></div>
@@ -63,7 +63,7 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
   <section class="panel">
    <div class="section"><div class="num">03</div><div><h2>Actuación y montaje</h2><p>Información para preparar el equipo y organizar la actuación</p></div></div>
    <div class="grid">
-    <div class="field"><label for="guests">Número aproximado de invitados *</label><input id="guests" type="number" min="1" max="9999" placeholder="Ej. 180"></div>
+    <div class="field"><label for="guests">Número aproximado de invitados *</label><input id="guests" type="number" min="1" max="500" step="1" placeholder="Ej. 180"></div>
     <div class="field"><label for="space">Tipo de espacio *</label><select id="space"><option value="">Selecciona…</option><option>Interior</option><option>Exterior con Plan B interior</option><option>Exterior sin Plan B interior</option></select></div>
     <div class="field full"><label>Acceso *</label><div class="choicegrid">
      <label class="choice"><input type="radio" name="access" value="Sencillo" checked><b>Sencillo</b><small>Sin barreras y al lado del acceso para descarga.</small></label>
@@ -116,7 +116,7 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
  <section id="tab-texts" class="panel" hidden>
   <div class="section"><div class="num">02</div><div><h2>Editar textos</h2><p>Modifica los textos visibles en el configurador público</p></div></div>
   <div class="admin-grid">
-   <div class="admin-card"><h3>Título principal</h3><input id="editTitle" value="Cuéntanos cómo será vuestra boda"></div>
+   <div class="admin-card"><h3>Título principal</h3><input id="editTitle" value="Solicitud de presupuesto"></div>
    <div class="admin-card"><h3>Texto introductorio</h3><textarea id="editIntro">Contadnos cómo será vuestra celebración. Revisaremos los detalles y os enviaremos personalmente la propuesta junto con la disponibilidad de la fecha.</textarea></div>
    <div class="admin-card"><h3>Aviso de acceso</h3><textarea id="editAccess">Es muy importante valorar de forma realista el acceso para poder cumplir debidamente con los horarios establecidos.</textarea></div>
    <div class="admin-card"><h3>Aviso de montaje</h3><textarea id="editSound">Tened en cuenta que el montaje implica la prueba de sonido imprescindible para la actuación.</textarea></div>
