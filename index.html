@@ -70,7 +70,7 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
      <label class="choice"><input type="radio" name="access" value="Medio"><b>Medio</b><small>Hay barreras (escaleras y distancia).</small></label>
      <label class="choice"><input type="radio" name="access" value="Complicado"><b>Complicado</b><small>Muchas barreras (montacargas, caminos de grava, escaleras, distancia, etc.).</small></label>
     </div><div class="notice">Es muy importante valorar de forma realista el acceso para poder cumplir debidamente con los horarios establecidos.</div></div>
-    <div class="field full"><label for="availability">Disponibilidad del espacio antes de la actuación *</label><select id="availability"><option value="">Selecciona…</option><option value="2">Desde 2 horas antes a total disponibilidad</option><option value="4">Desde 4 horas antes a total disposición</option><option value="more">Más de 4 horas antes ya que se utiliza antes de vuestra actuación</option></select><div class="notice">Tened en cuenta que el montaje implica la prueba de sonido imprescindible para la actuación.</div></div>
+    <div class="field full"><label for="availability">Disponibilidad del espacio antes de la actuación *</label><select id="availability"><option value="">Selecciona…</option><option value="2">Desde 2 horas antes a total disposición</option><option value="4">Desde 4 horas antes a total disposición</option><option value="more">Desde 4 horas o más pero con interrupción ya que se utiliza en otro momento</option></select><div class="notice">Tened en cuenta que el montaje implica la prueba de sonido imprescindible para la actuación.</div></div>
     <div class="field full" id="logisticsBox" hidden><label for="logisticsNotes">Información logística adicional *</label><textarea id="logisticsNotes" placeholder="Indicad horarios, usos del espacio u otras circunstancias relevantes"></textarea></div>
     <div class="field age-field"><label>Rango de edad predominante</label><div class="age-range"><input id="ageFrom" type="number" min="0" max="120" maxlength="3" placeholder="Desde" aria-label="Edad desde" oninput="if(this.value.length>3)this.value=this.value.slice(0,3)"><span>a</span><input id="ageTo" type="number" min="0" max="120" maxlength="3" placeholder="Hasta" aria-label="Edad hasta" oninput="if(this.value.length>3)this.value=this.value.slice(0,3)"></div></div>
     <div class="field"><label for="nationality">Nacionalidad predominante de los invitados</label><input id="nationality" placeholder="Opcional"></div>
@@ -143,9 +143,9 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
    <div class="admin-card"><h3>Opciones de tipo de espacio</h3><textarea id="optsSpace">Interior
 Exterior con Plan B interior
 Exterior sin Plan B interior</textarea></div>
-   <div class="admin-card"><h3>Opciones de disponibilidad (una por línea)</h3><textarea id="optsAvailability">Desde 2 horas antes a total disponibilidad
+   <div class="admin-card"><h3>Opciones de disponibilidad (una por línea)</h3><textarea id="optsAvailability">Desde 2 horas antes a total disposición
 Desde 4 horas antes a total disposición
-Más de 4 horas antes ya que se utiliza antes de vuestra actuación</textarea></div>
+Desde 4 horas o más pero con interrupción ya que se utiliza en otro momento</textarea></div>
    <div class="admin-card"><h3>Opciones de acceso (una por línea)</h3><textarea id="optsAccess">Sencillo
 Medio
 Complicado</textarea></div>
