@@ -280,7 +280,7 @@ function applyTexts(){
  if(scheduleNote)scheduleNote.textContent=val('editSchedule');
  setText($('submit'),val('editSubmit'));
 }
-async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:new Date(x.wedding_date).toLocaleDateString('es-ES'),venue:x.venue,distanceKm:Number(x.distance_km??x.budget_json?.km??0),ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate??prices.vat??0),originalVatRate:Number(x.budget_json?.vatRate??prices.vat??0),dbId:x.id}));renderRequests();}
+async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:new Date(x.wedding_date).toLocaleDateString('es-ES'),venue:x.venue,province:x.province||'Provincia por confirmar',distanceKm:Number(x.distance_km??x.budget_json?.km??0),ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate??prices.vat??0),originalVatRate:Number(x.budget_json?.vatRate??prices.vat??0),latestBudgetDocument:x.latest_budget_document||null,latestBudgetVersion:Number(x.latest_budget_document?.version_no||0),budgetMatchesPdf:!!x.budget_matches_latest_pdf,dbId:x.id}));renderRequests();}
 async function openAdmin(){try{const me=await api('/api/auth/me');if(!me.authenticated){$('loginOverlay').hidden=false;return;}switchView('admin');await loadAdminRequests();await loadPersistentSettings();const gs=await api('/api/admin/google-status');$('googleStatus').textContent=gs.connected?'Google: conectado':'Google: pendiente de conexión';}catch(e){alert(e.message)}}
 $('publicNav').onclick=()=>switchView('public');$('adminNav').onclick=openAdmin;$('cancelLogin').onclick=()=>{$('loginOverlay').hidden=true};
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('loginStatus').textContent='Comprobando acceso…';try{await api('/api/auth/login',{method:'POST',body:JSON.stringify({email:val('loginEmail'),password:val('loginPassword')})});$('loginPassword').value='';$('loginOverlay').hidden=true;await openAdmin();}catch(err){$('loginStatus').textContent=err.message;}};
@@ -292,13 +292,20 @@ function renderRequests(){
  $('requestsBody').innerHTML='';
  requests.forEach(r=>{
   let tr=document.createElement('tr');
-  tr.innerHTML=`<td>${r.received}</td><td>${r.name}<br><span class="hint">${r.email}</span></td><td>${r.date}</td><td>${r.venue||'—'}</td><td>${safeText(r.performance||r.detail?.split(' · ')[0]||'—')}</td><td>${r.interventionTime||'—'}</td><td><select data-status="${r.id}"><option ${r.status==='Pendiente'?'selected':''}>Pendiente</option><option ${r.status==='Enviado'?'selected':''}>Enviado</option></select></td><td><button class="secondary" data-detail="${r.id}">Ver</button></td>`;
+  const statuses=['Pendiente','En revisión','En preparación','PDF generado','Presupuesto enviado','Presupuesto aceptado','Presupuesto rechazado','Enviado','Aceptado','Rechazado','Reservado'];
+  tr.innerHTML=`<td>${r.received}</td><td>${safeText(r.name)}<br><span class="hint">${safeText(r.email)}</span></td><td>${safeText(r.date)}</td><td>${safeText(r.venue||'—')}</td><td>${safeText(r.performance||r.detail?.split(' · ')[0]||'—')}</td><td>${safeText(r.interventionTime||'—')}</td><td><select data-status="${r.id}">${statuses.map(s=>`<option value="${safeText(s)}" ${r.status===s?'selected':''}>${safeText(s)}</option>`).join('')}</select></td><td><button class="secondary" data-detail="${r.id}">Ver</button></td>`;
   $('requestsBody').appendChild(tr)
  });
  document.querySelectorAll('[data-status]').forEach(s=>s.onchange=async()=>{let r=requests.find(x=>x.id==s.dataset.status);r.status=s.value;try{await api('/api/admin/requests/'+(r.dbId||r.id)+'/status',{method:'PUT',body:JSON.stringify({status:r.status})});}catch(e){alert(e.message);}});
  document.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>showRequestDetail(requests.find(x=>x.id==b.dataset.detail)));
 }
 function safeText(v){return String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function emailVariablesForRequest(r){
+ return {nombre_pareja:r.name||'',fecha_boda:r.date||'',lugar:r.venue||'',provincia:r.province||'Provincia por confirmar',email:r.email||'',telefono:r.phone||'',invitados:r.guests??'',modalidad:r.performance||r.detail||'',id_solicitud:r.dbId||r.id||''};
+}
+function fillEmailTemplate(value,variables){
+ return String(value??'').replace(/\{\{([a-z0-9_]+)\}\}/gi,(_,key)=>String(variables[key]??''));
+}
 function showRequestDetail(r){
  if(!r)return;
  if(!r.budgetLines)r.budgetLines={band:0,sound:0,travel:0,log:0,diet:0,hotel:0,extras:0,discount:0};
@@ -334,8 +341,17 @@ function showRequestDetail(r){
  <div class="budget-editor"><label>Base del anticipo</label><b id="editDepositBase">—</b></div>
  <div class="budget-editor"><label>IVA del anticipo</label><b id="editDepositVat">—</b></div>
  <div class="budget-editor"><label>Total del anticipo</label><b id="editDeposit">—</b></div></div>
- <div class="detail-actions"><button class="secondary" id="resetBudgetEdit">Rehacer presupuesto</button><button class="primary" id="saveBudgetEdit">Guardar nuevo</button><button class="secondary" id="makePdf">Generar PDF</button></div>
- <p class="hint">Este presupuesto solo aparece en el área personal. Puedes ajustar cada partida antes de generar el documento para la pareja.</p>`;
+
+ <div class="detail-actions"><button class="secondary" id="resetBudgetEdit">Rehacer presupuesto</button><button class="primary" id="saveBudgetEdit">Guardar cifras</button><button class="secondary" id="makePdf">Generar PDF y guardar versión</button></div>
+ <p class="hint" id="budgetPdfStatus">${r.latestBudgetVersion?'Último PDF generado: versión '+r.latestBudgetVersion+'. '+(r.budgetMatchesPdf?'Las cifras coinciden.':'Las cifras han cambiado; genera una nueva versión.'):'Todavía no hay un PDF generado para esta solicitud.'}</p>
+ <div class="admin-card" style="margin-top:14px" id="budgetEmailPanel">
+  <h4>Correo para acompañar el presupuesto</h4>
+  <p>El asunto y el mensaje se rellenan con los datos de esta solicitud. Puedes editarlos antes del envío.</p>
+  <label for="budgetEmailSubject">Asunto</label><input id="budgetEmailSubject" value="${safeText(fillEmailTemplate((emailTemplates.budget_to_couple||{}).subject||'Vuestra propuesta · La Banda del Titanic',emailVariablesForRequest(r)))}">
+  <label for="budgetEmailBody" style="margin-top:10px">Mensaje</label><textarea id="budgetEmailBody" rows="9" style="min-height:180px">${safeText(fillEmailTemplate((emailTemplates.budget_to_couple||{}).body||'Hola {{nombre_pareja}},\\n\\nOs adjuntamos nuestra propuesta para vuestra celebración.\\n\\nLa fecha no queda reservada hasta confirmar personalmente la disponibilidad y completar el proceso de reserva.\\n\\nUn saludo,\\nLa Banda del Titanic',emailVariablesForRequest(r)))}</textarea>
+  <div class="detail-actions"><button class="primary" id="sendBudgetEmail" ${r.budgetMatchesPdf?'':'disabled'}>Enviar presupuesto aprobado con PDF</button><span class="hint" id="budgetMailStatus"></span></div>
+ </div>
+ <p class="hint">El presupuesto solo se enviará cuando exista un PDF generado con las mismas cifras que están guardadas. Si modificas algún importe, tendrás que generar una nueva versión.</p>`;
  const update=()=>{
   const vals={};Object.keys(labels).forEach(k=>vals[k]=Number($('editLine_'+k).value)||0);
   const base=Math.max(0,vals.band+vals.sound+vals.travel+vals.log+vals.diet+vals.hotel+vals.extras-vals.discount);
@@ -343,7 +359,7 @@ function showRequestDetail(r){
   const depositBase=base*(Number(prices.deposit)||0)/100,depositVat=depositBase*(Number($('editVat').value)||0)/100,deposit=depositBase+depositVat;
   $('editBase').textContent=euro(base);$('editVatAmount').textContent=euro(vat);$('editTotal').textContent=euro(total);
   $('editDepositBase').textContent=euro(depositBase);$('editDepositVat').textContent=euro(depositVat);$('editDeposit').textContent=euro(deposit);
-  r.budgetLines=vals;r.vatRate=Number($('editVat').value)||0;r.total=total;r.base=base;r.vatAmount=vat;r.depositBase=depositBase;r.depositVat=depositVat;r.deposit=deposit;
+  r.budgetLines={...vals,vatRate:Number($('editVat').value)||0,depositRate:Number(prices.deposit)||20,km:Number(r.distanceKm||0)};r.vatRate=Number($('editVat').value)||0;r.total=total;r.base=base;r.vatAmount=vat;r.depositBase=depositBase;r.depositVat=depositVat;r.deposit=deposit;r.budgetMatchesPdf=false;const sendBtn=$('sendBudgetEmail');if(sendBtn)sendBtn.disabled=true;
  };
  document.querySelectorAll('#editableBudget input').forEach(el=>el.addEventListener('input',update));
  update();
@@ -353,11 +369,41 @@ function showRequestDetail(r){
   $('editVat').value=Number(r.originalVatRate??r.vatRate??prices.vat);
   update();alert('Se ha recuperado el presupuesto original de la solicitud.');
  };
- $('saveBudgetEdit').onclick=async()=>{update();r.savedBudgetLines={...r.budgetLines};r.savedVatRate=r.vatRate;r.budgetLines.vatRate=r.vatRate;try{await api('/api/admin/requests/'+(r.dbId||r.id)+'/budget',{method:'PUT',body:JSON.stringify({budget:r.budgetLines})});alert('Presupuesto guardado en la base de datos.');}catch(e){alert(e.message)}};
- $('makePdf').onclick=()=>{update();const rows=Object.entries(labels).filter(([k])=>k!=='discount'||r.budgetLines.discount).map(([k,l])=>`<tr><td>${l}</td><td>${euro(r.budgetLines[k]||0)}</td></tr>${k==='travel'?'<tr class="distance-note"><td colspan="2">Distancia calculada por Google Maps: '+Number(r.distanceKm||0).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' km por carretera desde Plaza de Castilla (solo ida).</td></tr>':''}`).join('');
- const printWin=window.open('','_blank');if(!printWin){alert('El navegador ha bloqueado la ventana del PDF. Permite ventanas emergentes para generar el documento.');return}
- printWin.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Propuesta · La Banda del Titanic</title><style>body{font:14px Arial,sans-serif;color:#222;max-width:760px;margin:40px auto;padding:0 24px}h1{font-size:24px}h2{font-size:17px;margin-top:28px}table{width:100%;border-collapse:collapse;margin-top:14px}td{padding:9px;border-bottom:1px solid #ddd}td:last-child{text-align:right}.distance-note td{font-size:11px;color:#555;padding-top:2px}.total{font-weight:bold;font-size:18px}button{padding:10px 16px;margin:20px 0}@media print{button{display:none}}</style></head><body><h1>La Banda del Titanic</h1><h2>Propuesta para ${safeText(r.name)}</h2><p>Fecha: ${safeText(r.date)} · Celebración: ${safeText(r.venue)}</p><p>Modalidad: ${safeText(r.detail)} · Hora de intervención: ${safeText(r.interventionTime)}</p><table>${rows}<tr><td>Base imponible</td><td>${euro(r.base)}</td></tr><tr><td>IVA (${r.vatRate} %)</td><td>${euro(r.vatAmount)}</td></tr><tr class="total"><td>Total del presupuesto</td><td>${euro(r.total)}</td></tr><tr><td colspan="2"><b>Anticipo (${prices.deposit} % de la base imponible)</b></td></tr><tr><td>Base del anticipo</td><td>${euro(r.depositBase)}</td></tr><tr><td>IVA del anticipo</td><td>${euro(r.depositVat)}</td></tr><tr class="total"><td>Total del anticipo</td><td>${euro(r.deposit)}</td></tr></table><button onclick="window.print()">Imprimir / Guardar como PDF</button></body></html>`);
- printWin.document.close();};
+ $('saveBudgetEdit').onclick=async()=>{update();r.savedBudgetLines={...r.budgetLines,vatRate:r.vatRate,depositRate:Number(prices.deposit)||20,km:Number(r.distanceKm||0)};r.savedVatRate=r.vatRate;r.budgetLines=r.savedBudgetLines;try{await api('/api/admin/requests/'+(r.dbId||r.id)+'/budget',{method:'PUT',body:JSON.stringify({budget:r.budgetLines})});r.budgetMatchesPdf=false;$('budgetPdfStatus').textContent='Cifras guardadas. Genera un nuevo PDF para poder enviarlo.';$('sendBudgetEmail').disabled=true;alert('Presupuesto guardado en la base de datos.');}catch(e){alert(e.message)}};
+ $('makePdf').onclick=async()=>{
+ update();
+ const previewWindow=window.open('about:blank','_blank');
+ const budget={...r.budgetLines,vatRate:r.vatRate,depositRate:Number(prices.deposit)||20,km:Number(r.distanceKm||0)};
+ try{
+  $('budgetPdfStatus').textContent='Guardando las cifras y generando el PDF…';
+  await api('/api/admin/requests/'+(r.dbId||r.id)+'/budget',{method:'PUT',body:JSON.stringify({budget})});
+  r.budgetLines=budget;
+  const generated=await api('/api/admin/requests/'+(r.dbId||r.id)+'/generate-pdf',{method:'POST',body:'{}'});
+  r.latestBudgetVersion=Number(generated.version||0);r.budgetMatchesPdf=true;r.latestBudgetDocument={version_no:r.latestBudgetVersion,drive_file_id:generated.driveFileId};
+  $('budgetPdfStatus').textContent='PDF versión '+r.latestBudgetVersion+' generado. '+(generated.driveSaved?'Archivado en Google Drive.':'Google Drive no conectado: el PDF queda registrado en el sistema, pero no se ha archivado en Drive.');
+  $('sendBudgetEmail').disabled=false;
+  if(previewWindow)previewWindow.location.href='/api/admin/requests/'+(r.dbId||r.id)+'/pdf?version='+r.latestBudgetVersion;
+  else $('budgetPdfStatus').textContent+=' El navegador bloqueó la vista previa; permite ventanas emergentes para revisarlo.';
+  r.status='PDF generado';renderRequests();
+ }catch(e){
+  if(previewWindow)previewWindow.close();
+  $('budgetPdfStatus').textContent='No se pudo generar el PDF: '+e.message;
+  alert(e.message);
+ }
+};
+$('sendBudgetEmail').onclick=async()=>{
+ const btn=$('sendBudgetEmail');if(!r.latestBudgetVersion||!r.budgetMatchesPdf){alert('Genera primero un PDF actualizado.');return;}
+ btn.disabled=true;$('budgetMailStatus').textContent='Enviando correo y PDF adjunto…';
+ try{
+  const result=await api('/api/admin/requests/'+(r.dbId||r.id)+'/send-budget',{method:'POST',body:JSON.stringify({subject:val('budgetEmailSubject'),body:val('budgetEmailBody')})});
+  r.status=result.status||'Presupuesto enviado';$('budgetMailStatus').textContent='Presupuesto enviado correctamente. '+(result.driveEmailSaved?'Copia del correo archivada en Drive.':'El correo queda registrado en el expediente.');
+  renderRequests();
+ }catch(e){
+  $('budgetMailStatus').textContent='No se pudo enviar: '+e.message;
+  btn.disabled=false;
+ }
+};
+
 }
 function renderPublicExtras(){
  const host=$('publicExtras');if(!host)return;host.innerHTML='';
