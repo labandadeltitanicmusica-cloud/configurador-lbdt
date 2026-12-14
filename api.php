@@ -85,7 +85,8 @@ function correct_legacy_band_discount(array &$row): void {
     $extras = (float)($budget['extras'] ?? 0);
     $preDiscount = $band + $sound + $travel + $log + $diet + $hotel + $extras;
 
-    $prices = array_merge(default_budget_prices(), db_setting('ui_prices', []) ?: []);
+    static $prices = null;
+    if ($prices === null) $prices = array_merge(default_budget_prices(), db_setting('ui_prices', []) ?: []);
     $discountRate = (float)($prices['discount'] ?? 10);
     if ($discountRate <= 0 || $band <= 0) return;
 
