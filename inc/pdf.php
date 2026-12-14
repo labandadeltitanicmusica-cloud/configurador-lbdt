@@ -205,9 +205,12 @@ function make_budget_pdf(array $request, array $budget): string {
     $cmd .= pdf_text_cmd(57, $reserveY+109, 11, 'RESERVA', 'F2', [0.95,0.78,0.48]);
     $reservationText = 'Para la reserva de la fecha será necesario realizar un anticipo del '.number_format($depositRate,0).' % tras la comprobación de la disponibilidad de la fecha por nuestra parte y emisión de la factura correspondiente.';
     pdf_draw_wrapped_text($cmd, 57, $reserveY+89, 8, $reservationText, 'F1', [0.95,0.94,0.91], 104, 11);
-    $cmd .= pdf_text_cmd(57, $reserveY+53, 8, 'Base del anticipo', 'F1', [0.95,0.94,0.91]);\n    $cmd .= pdf_text_right_cmd(538, $reserveY+53, 8, pdf_money($depositBase), 'F1', [0.95,0.94,0.91]);
-    $cmd .= pdf_text_cmd(57, $reserveY+39, 8, 'IVA del anticipo', 'F1', [0.95,0.94,0.91]);\n    $cmd .= pdf_text_right_cmd(538, $reserveY+39, 8, pdf_money($depositVat), 'F1', [0.95,0.94,0.91]);
-    $cmd .= pdf_text_cmd(57, $reserveY+23, 9, 'Total del anticipo', 'F2', [0.95,0.94,0.91]);\n    $cmd .= pdf_text_right_cmd(538, $reserveY+23, 9, pdf_money($depositTotal), 'F2', [0.95,0.94,0.91]);
+    $cmd .= pdf_text_cmd(57, $reserveY+53, 8, 'Base del anticipo', 'F1', [0.95,0.94,0.91]);
+    $cmd .= pdf_text_right_cmd(538, $reserveY+53, 8, pdf_money($depositBase), 'F1', [0.95,0.94,0.91]);
+    $cmd .= pdf_text_cmd(57, $reserveY+39, 8, 'IVA del anticipo', 'F1', [0.95,0.94,0.91]);
+    $cmd .= pdf_text_right_cmd(538, $reserveY+39, 8, pdf_money($depositVat), 'F1', [0.95,0.94,0.91]);
+    $cmd .= pdf_text_cmd(57, $reserveY+23, 9, 'Total del anticipo', 'F2', [0.95,0.94,0.91]);
+    $cmd .= pdf_text_right_cmd(538, $reserveY+23, 9, pdf_money($depositTotal), 'F2', [0.95,0.94,0.91]);
 
     // Condiciones de pago y reserva.
     $footerY = $reserveY - 25;
