@@ -71,6 +71,75 @@ function google_upload_pdf(string $folder,string $filename,string $pdf): ?string
     else{$ctx=stream_context_create(['http'=>['method'=>'POST','header'=>implode("\r\n",$headers),'content'=>$body,'timeout'=>45,'ignore_errors'=>true]]);$raw=file_get_contents($url,false,$ctx);$status=0;foreach($http_response_header??[] as $h)if(preg_match('/^HTTP\/\S+\s+(\d+)/',$h,$m))$status=(int)$m[1];}
     $d=json_decode((string)$raw,true);if($status<200||$status>=300)throw new RuntimeException('Google Drive no pudo guardar el PDF.');return $d['id']??null;
 }
+
+function google_ensure_request_folder(array $row): ?string {
+    if (!google_tokens()) return null;
+    $folder = (string)($row['drive_folder_id'] ?? '');
+    if ($folder !== '') return $folder;
+    $root = (string)db_setting('google_drive_root_folder_id', '');
+    if (!$root) $root = (string)cfg('google_drive_root_folder_id', '');
+    if (!$root || str_starts_with($root, 'PEGA_AQUI')) {
+        $resources = google_resource_setup();
+        $root = (string)($resources['root'] ?? '');
+    }
+    if (!$root) throw new RuntimeException('No se pudo localizar la carpeta raíz de Google Drive.');
+    $date = substr((string)$row['wedding_date'], 0, 10);
+    $folderName = $date . ' · ' . (string)$row['couple_name'];
+    $escapedName = str_replace(["\\", "'"], ["\\\\", "\\'"], $folderName);
+    $query = "mimeType='application/vnd.google-apps.folder' and name='".$escapedName."' and trashed=false and '".addslashes($root)."' in parents";
+    $found = google_api('GET', 'https://www.googleapis.com/drive/v3/files?q='.rawurlencode($query).'&fields=files(id,name)&pageSize=5');
+    $folder = $found['files'][0]['id'] ?? null;
+    if (!$folder) {
+        $created = google_api('POST', 'https://www.googleapis.com/drive/v3/files?fields=id', [
+            'name'=>$folderName,
+            'mimeType'=>'application/vnd.google-apps.folder',
+            'parents'=>[$root]
+        ]);
+        $folder = $created['id'] ?? null;
+    }
+    if (!$folder) throw new RuntimeException('Google Drive no devolvió el identificador de la carpeta de la solicitud.');
+    $u = db()->prepare('UPDATE requests SET drive_folder_id=? WHERE id=?');
+    $u->execute([$folder, (int)$row['id']]);
+    return (string)$folder;
+}
+
+function google_upload_text(string $folder, string $filename, string $content, string $mime='text/plain'): ?string {
+    $token = google_access_token();
+    $boundary = 'lbdt_boundary_' . bin2hex(random_bytes(8));
+    $metadata = json_encode(['name'=>$filename,'mimeType'=>$mime,'parents'=>[$folder]], JSON_UNESCAPED_UNICODE);
+    $body = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n";
+    $body .= "--$boundary\r\nContent-Type: $mime; charset=UTF-8\r\n\r\n".$content."\r\n--$boundary--";
+    $url = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
+    $headers = ['Authorization: Bearer '.$token,'Content-Type: multipart/related; boundary='.$boundary];
+    if (function_exists('curl_init')) {
+        $ch=curl_init($url);
+        curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>$headers,CURLOPT_TIMEOUT=>45]);
+        $raw=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);$err=curl_error($ch);curl_close($ch);
+        if($raw===false)throw new RuntimeException('Error al archivar el correo en Drive: '.$err);
+    } else {
+        $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>implode("\r\n",$headers),'content'=>$body,'timeout'=>45,'ignore_errors'=>true]]);
+        $raw=file_get_contents($url,false,$ctx);$status=0;
+        foreach($http_response_header??[] as $h)if(preg_match('/^HTTP\/\S+\s+(\d+)/',$h,$m))$status=(int)$m[1];
+    }
+    $d=json_decode((string)$raw,true);
+    if($status<200||$status>=300)throw new RuntimeException('Google Drive no pudo archivar el correo.');
+    return $d['id']??null;
+}
+
+function google_sync_request_workflow(array $row): void {
+    if (!google_tokens() || empty($row['sheet_row'])) return;
+    $sheet=(string)db_setting('google_sheet_id','');
+    if(!$sheet)$sheet=(string)cfg('google_sheet_id','');
+    if(!$sheet)return;
+    $sheetRow=(int)$row['sheet_row'];
+    $form=json_encode(db_json($row['form_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+    $budget=json_encode(db_json($row['budget_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+    $range='Solicitudes!L'.$sheetRow.':N'.$sheetRow;
+    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode($range).'?valueInputOption=RAW',[
+        'values'=>[[(string)($row['status']??''),$form,$budget]]
+    ]);
+}
+
 function google_sync_request(array $row): array {
     $tokens=google_tokens();if(!$tokens)return ['folder'=>null,'sheet_row'=>null];$root=(string)db_setting('google_drive_root_folder_id','');if(!$root){$root=(string)cfg('google_drive_root_folder_id','');}if(!$root){$res=google_resource_setup();$root=$res['root'];}
     $date=substr((string)$row['wedding_date'],0,10);$folderName=$date.' · '.$row['couple_name'];
