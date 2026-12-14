@@ -46,12 +46,16 @@ jobs:
       - name: Comprobar generación del PDF de propuesta
         run: |
           php -r '
+          function db_setting($key, $default=null) {
+              if ($key === 'ui_extras') return [['name'=>'Photo Booth','price'=>200],['name'=>'Letras LED','price'=>250]];
+              return $default;
+          }
           require "inc/pdf.php";
-          $request = ["id" => 17, "couple_name" => "Laura y Marcos", "wedding_date" => "2027-09-18", "venue" => "Finca de prueba, Madrid, España", "performance" => "Cóctel", "intervention_time" => "18:30", "distance_km" => 42.5];
-          $budget = ["band" => 2000, "sound" => 600, "travel" => 51, "log" => 100, "diet" => 150, "hotel" => 0, "extras" => 0, "discount" => 0, "vatRate" => 21, "depositRate" => 20, "km" => 42.5];
+          $request = ["id" => 17, "couple_name" => "Laura y Marcos", "wedding_date" => "2027-09-18", "venue" => "Finca de prueba, Madrid, España", "performance" => "Cóctel", "intervention_time" => "18:30", "distance_km" => 42.5, "guests" => 180, "space_type" => "Exterior con Plan B interior", "form_json" => json_encode(["Extras seleccionados"=>"Photo Booth, Letras LED"])];
+          $budget = ["band" => 2000, "sound" => 600, "travel" => 51, "log" => 100, "diet" => 150, "hotel" => 0, "extras" => 450, "discount" => 200, "vatRate" => 21, "depositRate" => 20, "km" => 42.5];
           $pdf = make_budget_pdf($request, $budget);
-          if (substr($pdf, 0, 8) !== "%PDF-1.4" || strpos($pdf, "%%EOF") === false || strpos($pdf, "RESERVA") === false || strpos($pdf, "/Contents 7 0 R") === false || strpos($pdf, "/Info 6 0 R") === false || strpos($pdf, "/Title (Presupuesto para Laura y Marcos - 18 de septiembre de 2027)") === false) { fwrite(STDERR, "El PDF de prueba no es válido o carece de título.\n"); exit(1); }
-          echo "PDF de propuesta generado correctamente, con título y metadatos.\n";
+          if (substr($pdf, 0, 8) !== "%PDF-1.4" || strpos($pdf, "%%EOF") === false || strpos($pdf, "RESERVA") === false || strpos($pdf, "/Contents 7 0 R") === false || strpos($pdf, "/Info 6 0 R") === false || strpos($pdf, "/Title (Presupuesto para Laura y Marcos - 18 de septiembre de 2027)") === false || strpos($pdf, "Photo Booth") === false || strpos($pdf, "Letras LED") === false || strpos($pdf, "180 invitados") === false || strpos($pdf, "Exterior") === false) { fwrite(STDERR, "El PDF de prueba no es válido o le falta contenido.\\n"); exit(1); }
+          echo "PDF de propuesta generado correctamente con título, datos de sonido y desglose de extras.\\n";
           '
 
   package:
@@ -62,62 +66,38 @@ jobs:
         uses: actions/checkout@v4
       - name: Preparar archivos para Hostinger
         run: |
-          mkdir -p entrega/inc entrega/sql/migrations
+          mkdir -p entrega/inc
           cp index.html api.php entrega/
-          cp inc/pdf.php inc/mail.php inc/google.php entrega/inc/
-          cp sql/migrations/001_phase1_budget_workflow.sql entrega/sql/migrations/
+          cp inc/pdf.php entrega/inc/
           cat > entrega/LEEME.txt <<'EOF'
-          LA BANDA DEL TITANIC · ACTUALIZACIÓN FASE 1
-          Presupuestos, PDF versionado, envío de correo e historial
+          LA BANDA DEL TITANIC · ACTUALIZACIÓN DEL PANEL Y DEL PDF
 
-          IMPORTANTE: antes de subir archivos, realiza una copia de seguridad.
+          Esta actualización contiene únicamente tres archivos:
+          - index.html
+          - api.php
+          - inc/pdf.php
 
-          PASO 1 · COPIA DE SEGURIDAD
-          Guarda copias de:
-          - public_html/index.html
-          - public_html/api.php
-          - public_html/inc/pdf.php
-          - public_html/inc/mail.php
-          - public_html/inc/google.php
+          Antes de subirlos, haz una copia de seguridad de esos tres archivos.
 
-          PASO 2 · MIGRACIÓN DE BASE DE DATOS (UNA SOLA VEZ)
-          Entra en Hostinger > Bases de datos > phpMyAdmin.
-          Selecciona la base de datos que utiliza el configurador.
-          Abre la pestaña Importar y sube:
-          sql/migrations/001_phase1_budget_workflow.sql
-          Ejecuta la importación una sola vez. No vuelvas a importar sql/schema.sql
-          ni borres las tablas existentes.
+          SUSTITUCIÓN EN HOSTINGER
+          - index.html -> carpeta principal del configurador
+          - api.php -> carpeta principal del configurador
+          - pdf.php -> carpeta inc
 
-          PASO 3 · SUSTITUIR ARCHIVOS
-          - index.html -> public_html/index.html
-          - api.php -> public_html/api.php
-          - pdf.php -> public_html/inc/pdf.php
-          - mail.php -> public_html/inc/mail.php
-          - google.php -> public_html/inc/google.php
-
-          PASO 4 · NO MODIFICAR
-          No sustituyas config.local.php, config.php, config.example.php,
+          NO IMPORTES SQL.
+          NO SUSTITUYAS mail.php, google.php, config.php, config.local.php,
           .htaccess, auth-google.php ni ningún archivo de credenciales.
 
-          PASO 5 · COMPROBACIÓN
-          Abre https://configurador.labandadeltitanic.com/api/health
-          El resultado esperado es {"ok":true,"db":true}.
-          Después entra en Área personal y comprueba la conexión de Google.
-
-          PRUEBAS
-          Antes de utilizarlo con parejas reales, crea una solicitud de prueba
-          con un correo propio. Verifica edición de cifras, PDF, vista previa,
-          envío con adjunto, historial y sincronización Drive/Sheets.
-
-          La factura fiscal del anticipo y el proceso de aceptación/disponibilidad
-          pertenecen a las siguientes fases. No se debe confirmar ninguna reserva
-          automáticamente en esta fase.
+          Después de sustituir los archivos, entra en el área personal, abre
+          una petición antigua con descuento calculado por la fórmula anterior
+          y comprueba que se corrige solo cuando coincide con ese cálculo.
+          Genera una nueva versión de PDF para revisar el nuevo diseño.
           EOF
       - name: Crear ZIP
         run: cd entrega && zip -r ../actualizacion-fase-1-presupuestos.zip .
       - name: Publicar ZIP descargable
         uses: actions/upload-artifact@v4
         with:
-          name: actualizacion-fase-1-presupuestos
+          name: actualizacion-pdf-panel-peticiones
           path: actualizacion-fase-1-presupuestos.zip
           retention-days: 14
