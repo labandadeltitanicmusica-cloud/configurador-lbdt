@@ -71,10 +71,6 @@ try {
         $input=clean_s($_GET['input']??'',180);if(strlen($input)<3)out(['suggestions'=>[]]);$key=(string)cfg('google_maps_api_key','');if(!$key||str_starts_with($key,'PEGA_AQUI'))out(['error'=>'El buscador de lugares aún no está conectado.'],503);
         $data=map_request('https://places.googleapis.com/v1/places:autocomplete','POST',['input'=>$input,'languageCode'=>'es','regionCode'=>'ES']);$suggestions=[];foreach($data['suggestions']??[] as $s){$p=$s['placePrediction']??[];if(!empty($p['placeId'])&&!empty($p['text']['text']))$suggestions[]=['placeId'=>$p['placeId'],'text'=>$p['text']['text']];}out(['suggestions'=>$suggestions]);
     }
-    if($path==='maps/route'&&$method==='POST'){
-        if(!rate_ok('maps',25,60))out(['error'=>'Has realizado demasiadas búsquedas seguidas.'],429);$key=(string)cfg('google_maps_api_key','');if(!$key||str_starts_with($key,'PEGA_AQUI'))out(['error'=>'El cálculo de distancia aún no está conectado.'],503);$dest=clean_s($b['destination']??'',250);if(!$dest)out(['error'=>'Indica el lugar de celebración.'],400);
-        $data=map_request('https://routes.googleapis.com/directions/v2:computeRoutes','POST',['origin'=>['address'=>'Plaza de Castilla, Madrid, España'],'destination'=>['address'=>$dest],'travelMode'=>'DRIVE','routingPreference'=>'TRAFFIC_UNAWARE','languageCode'=>'es','units'=>'METRIC']);$m=$data['routes'][0]['distanceMeters']??null;if(!is_numeric($m))out(['error'=>'Google Maps no ha encontrado una ruta en coche para ese destino.'],422);out(['distanceKm'=>round(((float)$m)/10)/100]);
-    }
     if($path==='auth/me'&&$method==='GET')out(['authenticated'=>!empty($_SESSION['admin']['email']),'email'=>!empty($_SESSION['admin']['email'])?cfg('admin_email'):null]);
     if($path==='auth/login'&&$method==='POST'){
         if(!rate_ok('login',8,900))out(['error'=>'Demasiados intentos. Espera 15 minutos antes de volver a intentarlo.'],429);
