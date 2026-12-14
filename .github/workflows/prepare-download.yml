@@ -54,7 +54,7 @@ jobs:
           $request = ["id" => 17, "couple_name" => "Laura y Marcos", "wedding_date" => "2027-09-18", "venue" => "Finca de prueba, Madrid, España", "performance" => "Cóctel", "intervention_time" => "18:30", "distance_km" => 42.5, "guests" => 180, "space_type" => "Exterior con Plan B interior", "form_json" => json_encode(["Extras seleccionados"=>"Photo Booth, Letras LED"])];
           $budget = ["band" => 2000, "sound" => 600, "travel" => 51, "log" => 100, "diet" => 150, "hotel" => 0, "extras" => 450, "discount" => 200, "vatRate" => 21, "depositRate" => 20, "km" => 42.5];
           $pdf = make_budget_pdf($request, $budget);
-          if (substr($pdf, 0, 8) !== "%PDF-1.4" || strpos($pdf, "%%EOF") === false || strpos($pdf, "RESERVA") === false || strpos($pdf, "/Contents 7 0 R") === false || strpos($pdf, "/Info 6 0 R") === false || strpos($pdf, "/Title (Presupuesto para Laura y Marcos - 18 de septiembre de 2027)") === false || strpos($pdf, "Photo Booth") === false || strpos($pdf, "Letras LED") === false || strpos($pdf, "180 invitados") === false || strpos($pdf, "Exterior") === false) { fwrite(STDERR, "El PDF de prueba no es válido o le falta contenido."); exit(1); }
+          if (substr($pdf, 0, 8) !== "%PDF-1.4" || strpos($pdf, "%%EOF") === false || strpos($pdf, "RESERVA") === false || strpos($pdf, "IMPORTE") === false || strpos($pdf, "hola@labandadeltitanic.com") === false || strpos($pdf, "/Contents 7 0 R") === false || strpos($pdf, "/Info 6 0 R") === false || strpos($pdf, "/Title (Presupuesto para Laura y Marcos - 18 de septiembre de 2027)") === false || strpos($pdf, "Photo Booth") === false || strpos($pdf, "Letras LED") === false || strpos($pdf, "180 invitados") === false || strpos($pdf, "Exterior") === false) { fwrite(STDERR, "El PDF de prueba no es válido o le falta contenido."); exit(1); }
           echo "PDF de propuesta generado correctamente con título, datos de sonido y desglose de extras.";
           '
 
@@ -67,37 +67,30 @@ jobs:
       - name: Preparar archivos para Hostinger
         run: |
           mkdir -p entrega/inc
-          cp index.html api.php entrega/
           cp inc/pdf.php entrega/inc/
           cat > entrega/LEEME.txt <<'EOF'
-          LA BANDA DEL TITANIC · ACTUALIZACIÓN DEL PANEL Y DEL PDF
+          LA BANDA DEL TITANIC · ACTUALIZACIÓN DE LA PLANTILLA PDF
 
-          Esta actualización contiene únicamente tres archivos:
-          - index.html
-          - api.php
+          Esta actualización contiene únicamente:
           - inc/pdf.php
 
-          Antes de subirlos, haz una copia de seguridad de esos tres archivos.
+          Antes de subirlo, haz una copia de seguridad del archivo actual.
 
           SUSTITUCIÓN EN HOSTINGER
-          - index.html -> carpeta principal del configurador
-          - api.php -> carpeta principal del configurador
-          - pdf.php -> carpeta inc
+          - pdf.php -> carpeta inc del configurador
 
           NO IMPORTES SQL.
-          NO SUSTITUYAS mail.php, google.php, config.php, config.local.php,
-          .htaccess, auth-google.php ni ningún archivo de credenciales.
+          NO SUSTITUYAS index.html, api.php, mail.php, google.php,
+          config.php, config.local.php, .htaccess ni credenciales.
 
-          Después de sustituir los archivos, entra en el área personal, abre
-          una petición antigua con descuento calculado por la fórmula anterior
-          y comprueba que se corrige solo cuando coincide con ese cálculo.
-          Genera una nueva versión de PDF para revisar el nuevo diseño.
+          Después de sustituirlo, abre una petición de prueba y genera una
+          nueva versión del PDF para revisar el diseño.
           EOF
       - name: Crear ZIP
         run: cd entrega && zip -r ../actualizacion-fase-1-presupuestos.zip .
       - name: Publicar ZIP descargable
         uses: actions/upload-artifact@v4
         with:
-          name: actualizacion-pdf-panel-peticiones
+          name: actualizacion-plantilla-pdf
           path: actualizacion-fase-1-presupuestos.zip
           retention-days: 14
