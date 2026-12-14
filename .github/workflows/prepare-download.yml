@@ -50,8 +50,8 @@ jobs:
           $request = ["id" => 17, "couple_name" => "Laura y Marcos", "wedding_date" => "2027-09-18", "venue" => "Finca de prueba, Madrid, España", "performance" => "Cóctel", "intervention_time" => "18:30", "distance_km" => 42.5];
           $budget = ["band" => 2000, "sound" => 600, "travel" => 51, "log" => 100, "diet" => 150, "hotel" => 0, "extras" => 0, "discount" => 0, "vatRate" => 21, "depositRate" => 20, "km" => 42.5];
           $pdf = make_budget_pdf($request, $budget);
-          if (substr($pdf, 0, 8) !== "%PDF-1.4" || strpos($pdf, "%%EOF") === false || strpos($pdf, "RESERVA") === false) { fwrite(STDERR, "El PDF de prueba no es válido.\n"); exit(1); }
-          echo "PDF de propuesta generado correctamente.\n";
+          if (substr($pdf, 0, 8) !== "%PDF-1.4" || strpos($pdf, "%%EOF") === false || strpos($pdf, "RESERVA") === false || strpos($pdf, "/Contents 7 0 R") === false || strpos($pdf, "/Info 6 0 R") === false || strpos($pdf, "/Title (Presupuesto para Laura y Marcos - 18 de septiembre de 2027)") === false) { fwrite(STDERR, "El PDF de prueba no es válido o carece de título.\n"); exit(1); }
+          echo "PDF de propuesta generado correctamente, con título y metadatos.\n";
           '
 
   package:
