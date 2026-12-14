@@ -32,7 +32,7 @@ function calculate_server_budget(array $b, array $f, float $km): array {
     if($access==='Complicado'){$factor=1+(float)$p['hardPct']/100;$diet*=$factor;$hotel*=$factor;}
     $extrasTotal=0;$extrasAvailable=db_setting('ui_extras',[])?:[];$selected=trim((string)($f['Extras seleccionados']??''));$names=$selected==='No se requieren'||$selected===''?[]:array_map('trim',explode(',',$selected));foreach($extrasAvailable as $e){if(in_array((string)($e['name']??''),$names,true))$extrasTotal+=(float)($e['price']??0);}
     $travel=$km*(float)$p['km'];$pre=$band+$sound+$travel+$log+$diet+$hotel+$extrasTotal;
-    $wedding=new DateTimeImmutable($b['wedding_date'].' 12:00:00',new DateTimeZone('Europe/Madrid'));$limit=(new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid')))->modify('+6 months');$discount=$wedding>$limit?$pre*(float)$p['discount']/100:0;
+    $wedding=new DateTimeImmutable($b['wedding_date'].' 12:00:00',new DateTimeZone('Europe/Madrid'));$limit=(new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid')))->modify('+6 months');$discount=$wedding>$limit?$band*(float)$p['discount']/100:0;
     $base=max(0,$pre-$discount);$vatRate=(float)$p['vat'];$vat=$base*$vatRate/100;$total=$base+$vat;$deposit=$total*(float)$p['deposit']/100;
     return ['band'=>$band,'sound'=>$sound,'travel'=>$travel,'log'=>$log,'diet'=>$diet,'hotel'=>$hotel,'extras'=>$extrasTotal,'discount'=>$discount,'base'=>$base,'vatRate'=>$vatRate,'total'=>$total,'km'=>$km,'depositRate'=>(float)$p['deposit'],'deposit'=>$deposit,'vat'=>$vat];
 }
