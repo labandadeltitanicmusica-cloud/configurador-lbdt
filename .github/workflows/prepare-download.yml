@@ -1,38 +1,113 @@
-name: Preparar descarga del configurador
+name: Validar y preparar actualización · Fase 1
+
 on:
   push:
     paths:
       - ".github/workflows/prepare-download.yml"
+      - "index.html"
+      - "api.php"
+      - "inc/pdf.php"
+      - "inc/mail.php"
+      - "inc/google.php"
+      - "sql/migrations/001_phase1_budget_workflow.sql"
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+      - name: Preparar PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+      - name: Validar sintaxis PHP
+        run: |
+          php -l api.php
+          php -l inc/pdf.php
+          php -l inc/mail.php
+          php -l inc/google.php
+      - name: Validar sintaxis JavaScript del configurador
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script\b[^>]*>(.*?)</script\s*>", html, flags=re.I | re.S)
+          if not scripts:
+              raise SystemExit("No se ha encontrado el bloque JavaScript del configurador.")
+          Path("/tmp/configurador.js").write_text("\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/configurador.js
+
   package:
+    needs: lint
     runs-on: ubuntu-latest
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
       - name: Preparar archivos para Hostinger
         run: |
-          mkdir -p entrega/inc
+          mkdir -p entrega/inc entrega/sql/migrations
           cp index.html api.php entrega/
-          cp inc/pdf.php entrega/inc/
+          cp inc/pdf.php inc/mail.php inc/google.php entrega/inc/
+          cp sql/migrations/001_phase1_budget_workflow.sql entrega/sql/migrations/
           cat > entrega/LEEME.txt <<'EOF'
-          Actualización del configurador La Banda del Titanic
+          LA BANDA DEL TITANIC · ACTUALIZACIÓN FASE 1
+          Presupuestos, PDF versionado, envío de correo e historial
 
-          Archivos incluidos:
-          - index.html: sustituye public_html/index.html
-          - api.php: sustituye public_html/api.php
-          - inc/pdf.php: sustituye public_html/inc/pdf.php
+          IMPORTANTE: antes de subir archivos, realiza una copia de seguridad.
 
-          No sustituyas config.local.php, config.php, config.example.php, ni .htaccess.
-          Haz una copia de seguridad de los archivos actuales antes de reemplazarlos.
+          PASO 1 · COPIA DE SEGURIDAD
+          Guarda copias de:
+          - public_html/index.html
+          - public_html/api.php
+          - public_html/inc/pdf.php
+          - public_html/inc/mail.php
+          - public_html/inc/google.php
+
+          PASO 2 · MIGRACIÓN DE BASE DE DATOS (UNA SOLA VEZ)
+          Entra en Hostinger > Bases de datos > phpMyAdmin.
+          Selecciona la base de datos que utiliza el configurador.
+          Abre la pestaña Importar y sube:
+          sql/migrations/001_phase1_budget_workflow.sql
+          Ejecuta la importación una sola vez. No vuelvas a importar sql/schema.sql
+          ni borres las tablas existentes.
+
+          PASO 3 · SUSTITUIR ARCHIVOS
+          - index.html -> public_html/index.html
+          - api.php -> public_html/api.php
+          - pdf.php -> public_html/inc/pdf.php
+          - mail.php -> public_html/inc/mail.php
+          - google.php -> public_html/inc/google.php
+
+          PASO 4 · NO MODIFICAR
+          No sustituyas config.local.php, config.php, config.example.php,
+          .htaccess, auth-google.php ni ningún archivo de credenciales.
+
+          PASO 5 · COMPROBACIÓN
+          Abre https://configurador.labandadeltitanic.com/api/health
+          El resultado esperado es {"ok":true,"db":true}.
+          Después entra en Área personal y comprueba la conexión de Google.
+
+          PRUEBAS
+          Antes de utilizarlo con parejas reales, crea una solicitud de prueba
+          con un correo propio. Verifica edición de cifras, PDF, vista previa,
+          envío con adjunto, historial y sincronización Drive/Sheets.
+
+          La factura fiscal del anticipo y el proceso de aceptación/disponibilidad
+          pertenecen a las siguientes fases. No se debe confirmar ninguna reserva
+          automáticamente en esta fase.
           EOF
       - name: Crear ZIP
-        run: cd entrega && zip -r ../actualizacion-kilometraje-disponibilidad.zip .
+        run: cd entrega && zip -r ../actualizacion-fase-1-presupuestos.zip .
       - name: Publicar ZIP descargable
         uses: actions/upload-artifact@v4
         with:
-          name: actualizacion-kilometraje-disponibilidad
-          path: actualizacion-kilometraje-disponibilidad.zip
+          name: actualizacion-fase-1-presupuestos
+          path: actualizacion-fase-1-presupuestos.zip
           retention-days: 7
