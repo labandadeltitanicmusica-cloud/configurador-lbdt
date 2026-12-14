@@ -344,7 +344,7 @@ function make_budget_pdf(array $request, array $budget): string {
     $cmd .= pdf_text_cmd(42, $footerY, 8, 'El 80 % restante será abonado la semana previa a la fecha.', 'F1', [0.30,0.31,0.32]);
     $footerY -= 15;
     $footerText = 'La fecha no quedará reservada hasta confirmar personalmente la disponibilidad, emitir la factura correspondiente y recibir el justificante del pago de la misma.';
-    $cmd .= pdf_justified_line_cmd(42, $footerY, 511, 6, $footerText, 'F1', [0.30,0.31,0.32]);
+    $cmd .= pdf_justified_line_cmd(42, $footerY, 511, 7, $footerText, 'F1', [0.30,0.31,0.32]);
     $cmd .= pdf_line_cmd(42, 38, 553, 38, [0.84,0.67,0.35], 0.8);
     $cmd .= pdf_text_cmd(42, 23, 7, 'La Banda del Titanic · Desarrollado por Guille Manzanares', 'F1', [0.43,0.44,0.45]);
 
