@@ -127,11 +127,30 @@ function google_upload_text(string $folder, string $filename, string $content, s
 }
 
 function google_sync_request_workflow(array $row): void {
-    if (!google_tokens() || empty($row['sheet_row'])) return;
+    if (!google_tokens()) return;
     $sheet=(string)db_setting('google_sheet_id','');
     if(!$sheet)$sheet=(string)cfg('google_sheet_id','');
+    if(!$sheet){$resources=google_resource_setup();$sheet=(string)($resources['sheet']??'');}
     if(!$sheet)return;
-    $sheetRow=(int)$row['sheet_row'];
+
+    // Si la petición se recibió antes de conectar Google, añade ahora su primera fila.
+    $sheetRow=(int)($row['sheet_row']??0);
+    if($sheetRow<1){
+        $values=[[
+            (string)$row['id'],(string)$row['received_at'],$row['couple_name'],$row['email'],$row['phone'],
+            substr((string)$row['wedding_date'],0,10),$row['ceremony_time'],$row['intervention_time'],
+            $row['venue'],$row['performance'],(string)$row['guests'],$row['status'],
+            json_encode(db_json($row['form_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+            json_encode(db_json($row['budget_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)
+        ]];
+        $append=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Solicitudes!A:N').':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',['values'=>$values]);
+        $range=$append['updates']['updatedRange']??'';
+        if(preg_match('/![A-Z]+(\d+):/',$range,$match))$sheetRow=(int)$match[1];
+        if($sheetRow>0){
+            $u=db()->prepare('UPDATE requests SET sheet_row=? WHERE id=?');$u->execute([$sheetRow,(int)$row['id']]);
+        }
+    }
+    if($sheetRow<1)return;
     $form=json_encode(db_json($row['form_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     $budget=json_encode(db_json($row['budget_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     $range='Solicitudes!L'.$sheetRow.':N'.$sheetRow;
