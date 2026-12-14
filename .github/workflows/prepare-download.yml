@@ -1,0 +1,38 @@
+name: Preparar descarga del configurador
+on:
+  push:
+    paths:
+      - ".github/workflows/prepare-download.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+      - name: Preparar archivos para Hostinger
+        run: |
+          mkdir -p entrega/inc
+          cp index.html api.php entrega/
+          cp inc/mail.php entrega/inc/
+          cat > entrega/LEEME.txt <<'EOF'
+          Actualización del configurador La Banda del Titanic
+
+          Archivos incluidos:
+          - index.html: sustituye public_html/index.html
+          - api.php: sustituye public_html/api.php
+          - inc/mail.php: sustituye public_html/inc/mail.php
+
+          No sustituyas config.local.php, config.php, config.example.php, ni .htaccess.
+          Haz una copia de seguridad de los archivos actuales antes de reemplazarlos.
+          EOF
+      - name: Crear ZIP
+        run: cd entrega && zip -r ../actualizacion-configurador-hostinger.zip .
+      - name: Publicar ZIP descargable
+        uses: actions/upload-artifact@v4
+        with:
+          name: actualizacion-configurador-hostinger
+          path: actualizacion-configurador-hostinger.zip
+          retention-days: 7
