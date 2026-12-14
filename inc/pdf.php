@@ -175,7 +175,7 @@ function make_budget_pdf(array $request, array $budget): string {
     $y -= 22;
 
     // 5. Descuento por reserva anticipada: detalle pequeño solo cuando se aplica.
-    $discountLabel = $discount > 0 ? 'Descuento*' : 'Descuento';
+    $discountLabel = 'Descuento*';
     $discountValue = $discount > 0 ? '-'.pdf_money($discount) : pdf_money(0);
     $cmd .= pdf_text_cmd(42, $y, 9, $discountLabel, 'F1', [0.17,0.18,0.19]);
     $cmd .= pdf_text_right_cmd(553, $y, 9, $discountValue, 'F1', [0.17,0.18,0.19]);
