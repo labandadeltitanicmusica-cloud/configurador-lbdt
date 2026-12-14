@@ -16,20 +16,21 @@ jobs:
         run: |
           mkdir -p entrega/inc
           cp index.html api.php entrega/
-          cp inc/mail.php entrega/inc/
+          mkdir -p entrega/inc
+          cp inc/pdf.php entrega/inc/
           cat > entrega/LEEME.txt <<'EOF'
           Actualización del configurador La Banda del Titanic
 
           Archivos incluidos:
           - index.html: sustituye public_html/index.html
           - api.php: sustituye public_html/api.php
-          - inc/mail.php: sustituye public_html/inc/mail.php
+          - inc/pdf.php: sustituye public_html/inc/pdf.php
 
           No sustituyas config.local.php, config.php, config.example.php, ni .htaccess.
           Haz una copia de seguridad de los archivos actuales antes de reemplazarlos.
           EOF
       - name: Crear ZIP
-        run: cd entrega && zip -r ../actualizacion-configurador-hostinger.zip .
+        run: cd entrega && zip -r ../actualizacion-kilometraje-disponibilidad.zip .
       - name: Publicar ZIP descargable
         uses: actions/upload-artifact@v4
         with:
