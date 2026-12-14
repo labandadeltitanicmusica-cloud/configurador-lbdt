@@ -232,7 +232,7 @@ function calc(){
  const bandTime=banquet?addMinutes(banquet,150):'';
  $('sBand').textContent=bandTime||'—';
  $('sDJ').textContent=bandTime?addMinutes(bandTime,120):'—';
- return {km:selected?selected.km:0};
+ return;
 }
 $('organizer').onchange=()=>{$('organizerBox').hidden=!$('organizer').checked};
 $('samePlace').onchange=()=>{$('ceremonyBox').hidden=$('samePlace').checked;calc()};
