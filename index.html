@@ -355,11 +355,12 @@ function showRequestDetail(r){
  const update=()=>{
   const vals={};Object.keys(labels).forEach(k=>vals[k]=Number($('editLine_'+k).value)||0);
   const base=Math.max(0,vals.band+vals.sound+vals.travel+vals.log+vals.diet+vals.hotel+vals.extras-vals.discount);
-  const vat=base*(Number($('editVat').value)||0)/100,total=base+vat;
-  const depositBase=base*(Number(prices.deposit)||0)/100,depositVat=depositBase*(Number($('editVat').value)||0)/100,deposit=depositBase+depositVat;
+  const vatRate=Number($('editVat').value)||0;const vat=base*vatRate/100,total=base+vat;
+  const depositBase=base*(Number(prices.deposit)||0)/100,depositVat=depositBase*vatRate/100,deposit=depositBase+depositVat;
+  const previousBudget=r.budgetLines||{};const changed=Object.keys(labels).some(k=>Number(previousBudget[k]||0)!==vals[k])||Number(previousBudget.vatRate??r.vatRate??vatRate)!==vatRate;
   $('editBase').textContent=euro(base);$('editVatAmount').textContent=euro(vat);$('editTotal').textContent=euro(total);
   $('editDepositBase').textContent=euro(depositBase);$('editDepositVat').textContent=euro(depositVat);$('editDeposit').textContent=euro(deposit);
-  r.budgetLines={...vals,vatRate:Number($('editVat').value)||0,depositRate:Number(prices.deposit)||20,km:Number(r.distanceKm||0)};r.vatRate=Number($('editVat').value)||0;r.total=total;r.base=base;r.vatAmount=vat;r.depositBase=depositBase;r.depositVat=depositVat;r.deposit=deposit;r.budgetMatchesPdf=false;const sendBtn=$('sendBudgetEmail');if(sendBtn)sendBtn.disabled=true;
+  r.budgetLines={...vals,vatRate:vatRate,depositRate:Number(prices.deposit)||20,km:Number(r.distanceKm||0)};r.vatRate=vatRate;r.total=total;r.base=base;r.vatAmount=vat;r.depositBase=depositBase;r.depositVat=depositVat;r.deposit=deposit;if(changed){r.budgetMatchesPdf=false;const sendBtn=$('sendBudgetEmail');if(sendBtn)sendBtn.disabled=true;}
  };
  document.querySelectorAll('#editableBudget input').forEach(el=>el.addEventListener('input',update));
  update();
