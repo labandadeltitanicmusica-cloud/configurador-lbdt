@@ -135,6 +135,11 @@ function correct_legacy_band_discount(array &$row): void {
         'Descuento antiguo corregido: ahora se aplica solo sobre Banda de Versiones.',
         ['previous_discount'=>$storedDiscount,'correct_discount'=>$correctDiscount]
     );
+    try {
+        google_sync_request_workflow($row);
+    } catch (Throwable $e) {
+        error_log('Sheets legacy discount sync request '.(int)$row['id'].': '.$e->getMessage());
+    }
 }
 function lbdt_budget_pdf_filename(array $request): string {
     $couple = trim((string)($request['couple_name'] ?? 'Pareja'));
