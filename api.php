@@ -16,8 +16,11 @@ function rate_ok(string $bucket,int $limit,int $window): bool { $ip=$_SERVER['RE
 function admin_required(): void { if(empty($_SESSION['admin']['email']))out(['error'=>'Necesitas iniciar sesión'],401); }
 function same_origin(): void { $origin=$_SERVER['HTTP_ORIGIN']??'';if($origin){$expected=rtrim((string)cfg('app_url',''),'/');if($expected&&rtrim($origin,'/')!==$expected)out(['error'=>'Origen no autorizado'],403);} }
 function map_request(string $url,string $method,array $payload): array { $headers=['X-Goog-Api-Key: '.cfg('google_maps_api_key'),'X-Goog-FieldMask: '.($method==='POST'&&str_contains($url,'autocomplete')?'suggestions.placePrediction.placeId,suggestions.placePrediction.text':'routes.distanceMeters')];[$status,$raw]=http_json($url,$method,$headers,$payload);$d=json_decode($raw,true);if($status<200||$status>=300)throw new RuntimeException('Google Maps no disponible.');return is_array($d)?$d:[]; }
+function default_budget_prices(): array {
+    return ['cocktail'=>2000,'bar'=>2000,'both'=>3500,'sound'=>600,'km'=>1.2,'vat'=>21,'deposit'=>20,'discount'=>10,'longKm'=>300,'diet'=>150,'dietExtra'=>100,'hotel'=>300,'hardPct'=>20,'medium'=>100,'hard'=>200,'tier1'=>200,'tier2'=>400,'tier3'=>600];
+}
 function calculate_server_budget(array $b, array $f, float $km): array {
-    $p=array_merge(['cocktail'=>2000,'bar'=>2000,'both'=>3500,'sound'=>600,'km'=>1.2,'vat'=>21,'deposit'=>20,'discount'=>10,'longKm'=>300,'diet'=>150,'dietExtra'=>100,'hotel'=>300,'hardPct'=>20,'medium'=>100,'hard'=>200,'tier1'=>200,'tier2'=>400,'tier3'=>600], db_setting('ui_prices',[]) ?: []);
+    $p=array_merge(default_budget_prices(), db_setting('ui_prices',[]) ?: []);
     $performance=strtolower(clean_s($b['performance']??'',40));
     $band=$performance==='ambas' || $performance==='both' ? (float)$p['both'] : (($performance==='barra libre'||$performance==='barra')?(float)$p['bar']:(float)$p['cocktail']);
     $guests=(int)$b['guests'];$sound=(float)$p['sound'];if($guests>=200&&$guests<=299)$sound+=(float)$p['tier1'];elseif($guests>=300&&$guests<=399)$sound+=(float)$p['tier2'];elseif($guests>=400&&$guests<=500)$sound+=(float)$p['tier3'];
@@ -48,16 +51,21 @@ function finish_request(array $b): array {
     $q=$pdo->prepare($sql);$q->execute([clean_s($b['couple_name'],255),clean_s($b['organizer_name']??'',255)?:null,clean_s($b['email'],255),clean_s($b['phone'],80),$b['wedding_date'],$b['ceremony_time'],clean_s($b['intervention_time']??'',5)?:null,clean_s($b['venue'],1000),clean_s($b['ceremony_venue']??'',1000)?:null,(int)$b['guests'],clean_s($b['performance'],40),clean_s($b['access_level'],40),clean_s($b['space_type'],120),clean_s($b['availability'],180),$km,json_encode($f,JSON_UNESCAPED_UNICODE),json_encode($budget,JSON_UNESCAPED_UNICODE)]);
     $id=(int)$pdo->lastInsertId();$q=$pdo->prepare('SELECT * FROM requests WHERE id=?');$q->execute([$id]);$row=$q->fetch();
     $driveFolder=null;$sheetRow=null;
-    try{$sync=google_sync_request($row);$driveFolder=$sync['folder'];$sheetRow=$sync['sheet_row'];$u=$pdo->prepare('UPDATE requests SET drive_folder_id=?,sheet_row=? WHERE id=?');$u->execute([$driveFolder,$sheetRow,$id]);if($driveFolder){$pdf=make_budget_pdf($row,db_json($row['budget_json']));$fileId=google_upload_pdf($driveFolder,'Presupuesto orientativo '.$id.'.pdf',$pdf);if($fileId){$log=$pdo->prepare('INSERT INTO document_log(request_id,document_type,version_no,drive_file_id) VALUES(?,?,1,?)');$log->execute([$id,'presupuesto-orientativo',$fileId]);}}}catch(Throwable $e){error_log('Sincronización Google pendiente: '.$e->getMessage());}
-    try{smtp_send_request($row);}catch(Throwable $e){error_log('Aviso de correo pendiente: '.$e->getMessage());}
-    return ['ok'=>true,'id'=>$id,'googleSynced'=>(bool)$driveFolder,'notice'=>'Solicitud registrada. La confirmación de disponibilidad se realizará manualmente.'];
+    try{$sync=google_sync_request($row);$driveFolder=$sync['folder'];$sheetRow=$sync['sheet_row'];$u=$pdo->prepare('UPDATE requests SET drive_folder_id=?,sheet_row=? WHERE id=?');$u->execute([$driveFolder,$sheetRow,$id]);}catch(Throwable $e){error_log('Sincronización Google pendiente: '.$e->getMessage());}
+    $emailSent=false;try{$emailSent=smtp_send_request($row);}catch(Throwable $e){error_log('Aviso de correo pendiente: '.$e->getMessage());}
+    return ['ok'=>true,'id'=>$id,'googleSynced'=>(bool)$driveFolder,'emailSent'=>$emailSent,'notice'=>'Solicitud registrada. La confirmación de disponibilidad se realizará manualmente.'];
 }
 
 $path=trim((string)($_GET['path']??''),'/');$method=$_SERVER['REQUEST_METHOD']??'GET';$b=body_json();
 try {
     if(in_array($method,['POST','PUT','PATCH','DELETE'],true))same_origin();
     if($path==='health'&&$method==='GET'){db()->query('SELECT 1');out(['ok'=>true,'db'=>true]);}
-    if($path==='public/config'&&$method==='GET'){$out=[];foreach(['texts','questions','prices','extras'] as $k)$out[$k]=db_setting('ui_'.$k,null);out($out);}
+    if($path==='public/config'&&$method==='GET'){
+        $out=['texts'=>db_setting('ui_texts',[]),'questions'=>db_setting('ui_questions',[])];
+        $extras=db_setting('ui_extras',[['name'=>'Extra 1','price'=>0],['name'=>'Extra 2','price'=>0],['name'=>'Extra 3','price'=>0],['name'=>'Extra 4','price'=>0]]);
+        $out['extras']=array_values(array_map(static fn($e)=>['name'=>clean_s($e['name']??'',80)],is_array($extras)?$extras:[]));
+        out($out);
+    }
     if($path==='maps/autocomplete'&&$method==='GET'){
         if(!rate_ok('maps',25,60))out(['error'=>'Has realizado demasiadas búsquedas seguidas.'],429);
         $input=clean_s($_GET['input']??'',180);if(strlen($input)<3)out(['suggestions'=>[]]);$key=(string)cfg('google_maps_api_key','');if(!$key||str_starts_with($key,'PEGA_AQUI'))out(['error'=>'El buscador de lugares aún no está conectado.'],503);
@@ -78,7 +86,15 @@ try {
 
     if(str_starts_with($path,'admin/'))admin_required();
     if($path==='admin/requests'&&$method==='GET'){$rows=db()->query('SELECT * FROM requests ORDER BY received_at DESC LIMIT 500')->fetchAll();foreach($rows as &$r){$r['form_json']=db_json($r['form_json']);$r['budget_json']=db_json($r['budget_json']);}out($rows);}
-    if($path==='admin/settings'&&$method==='GET'){$out=[];$q=db()->query("SELECT setting_key,setting_json FROM app_settings WHERE setting_key LIKE 'ui_%'");foreach($q as $r)$out[substr($r['setting_key'],3)]=db_json($r['setting_json']);out($out);}
+    if($path==='admin/settings'&&$method==='GET'){$out=[];$q=db()->query("SELECT setting_key,setting_json FROM app_settings WHERE setting_key LIKE 'ui_%'");foreach($q as $r)$out[substr($r['setting_key'],3)]=db_json($r['setting_json']);$out['prices']=array_merge(default_budget_prices(),$out['prices']??[]);out($out);}
+    if($path==='admin/settings/prices/reset'&&$method==='POST'){$prices=default_budget_prices();db_put_setting('ui_prices',$prices);out(['prices'=>$prices]);}
+    if($path==='admin/email-templates'&&$method==='GET')out(['templates'=>get_email_templates()]);
+    if($path==='admin/email-templates'&&$method==='PUT'){
+        $incoming=$b['templates']??null;if(!is_array($incoming))out(['error'=>'Plantillas de correo no válidas.'],400);
+        $templates=get_email_templates();
+        foreach($templates as $key=>$tpl){$candidate=$incoming[$key]??[];if(!is_array($candidate))$candidate=[];$templates[$key]=['subject'=>clean_s($candidate['subject']??$tpl['subject'],200),'body'=>clean_s($candidate['body']??$tpl['body'],8000)];}
+        db_put_setting('mail_templates',$templates);out(['ok'=>true,'templates'=>$templates]);
+    }
     if(preg_match('#^admin/settings/(texts|questions|prices|extras)$#',$path,$m)&&$method==='PUT'){$v=$b['value']??null;if(!is_array($v))out(['error'=>'Configuración no válida'],400);db_put_setting('ui_'.$m[1],$v);out(['ok'=>true]);}
     if(preg_match('#^admin/requests/(\d+)/status$#',$path,$m)&&$method==='PUT'){$status=clean_s($b['status']??'',40);if(!in_array($status,['Pendiente','Enviado','Aceptado','Rechazado','Reservado'],true))out(['error'=>'Estado no válido'],400);$q=db()->prepare('UPDATE requests SET status=? WHERE id=?');$q->execute([$status,(int)$m[1]]);out(['ok'=>true]);}
     if(preg_match('#^admin/requests/(\d+)/budget$#',$path,$m)&&$method==='PUT'){$budget=$b['budget']??null;if(!is_array($budget))out(['error'=>'Presupuesto no válido'],400);$q=db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');$q->execute([json_encode($budget,JSON_UNESCAPED_UNICODE),(int)$m[1]]);out(['ok'=>true]);}
