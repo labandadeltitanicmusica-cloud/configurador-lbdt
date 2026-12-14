@@ -9,6 +9,7 @@ function make_budget_pdf(array $request, array $budget): string {
     $money = fn($n) => number_format((float)$n, 2, ',', '.') . " EUR";
     $base = max(0, (float)($budget['base'] ?? ((float)($budget['band']??0)+(float)($budget['sound']??0)+(float)($budget['travel']??0)+(float)($budget['log']??0)+(float)($budget['diet']??0)+(float)($budget['hotel']??0)+(float)($budget['extras']??0)-(float)($budget['discount']??0))));
     $vatRate=(float)($budget['vatRate']??21); $vat=$base*$vatRate/100; $total=$base+$vat; $deposit=$total*((float)($budget['depositRate']??20)/100);
+    $distanceKm=(float)($request['distance_km']??($budget['km']??0));
     $lines=[
         ['LA BANDA DEL TITANIC',true],['PROPUESTA DE PRESUPUESTO · NO ES FACTURA FISCAL',false],['',false],
         ['Pareja: '.($request['couple_name']??''),false],['Fecha: '.substr((string)($request['wedding_date']??''),0,10),false],
@@ -17,6 +18,7 @@ function make_budget_pdf(array $request, array $budget): string {
         ['Banda de versiones                        '.$money($budget['band']??0),false],
         ['Sonido e iluminacion                      '.$money($budget['sound']??0),false],
         ['Desplazamiento                            '.$money($budget['travel']??0),false],
+        ['Distancia calculada por Google Maps: '.number_format($distanceKm,2,',','.').' km por carretera desde Plaza de Castilla (solo ida)',false],
         ['Logistica                                  '.$money($budget['log']??0),false],
         ['Dietas                                     '.$money($budget['diet']??0),false],
         ['Alojamiento                                '.$money($budget['hotel']??0),false],
