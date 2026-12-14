@@ -50,10 +50,25 @@ function finish_request(array $b): array {
     $sql='INSERT INTO requests(couple_name,organizer_name,email,phone,wedding_date,ceremony_time,intervention_time,venue,ceremony_venue,guests,performance,access_level,space_type,availability,distance_km,form_json,budget_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
     $q=$pdo->prepare($sql);$q->execute([clean_s($b['couple_name'],255),clean_s($b['organizer_name']??'',255)?:null,clean_s($b['email'],255),clean_s($b['phone'],80),$b['wedding_date'],$b['ceremony_time'],clean_s($b['intervention_time']??'',5)?:null,clean_s($b['venue'],1000),clean_s($b['ceremony_venue']??'',1000)?:null,(int)$b['guests'],clean_s($b['performance'],40),clean_s($b['access_level'],40),clean_s($b['space_type'],120),clean_s($b['availability'],180),$km,json_encode($f,JSON_UNESCAPED_UNICODE),json_encode($budget,JSON_UNESCAPED_UNICODE)]);
     $id=(int)$pdo->lastInsertId();$q=$pdo->prepare('SELECT * FROM requests WHERE id=?');$q->execute([$id]);$row=$q->fetch();
+    request_event($id,'request_received','Solicitud recibida desde el formulario público.');
     $driveFolder=null;$sheetRow=null;
     try{$sync=google_sync_request($row);$driveFolder=$sync['folder'];$sheetRow=$sync['sheet_row'];$u=$pdo->prepare('UPDATE requests SET drive_folder_id=?,sheet_row=? WHERE id=?');$u->execute([$driveFolder,$sheetRow,$id]);}catch(Throwable $e){error_log('Sincronización Google pendiente: '.$e->getMessage());}
-    $emailSent=false;try{$emailSent=smtp_send_request($row);}catch(Throwable $e){error_log('Aviso de correo pendiente: '.$e->getMessage());}
+    $emailSent=false;try{$emailSent=smtp_send_request($row);if($emailSent)request_event($id,'admin_notification_sent','Aviso de nueva solicitud enviado al administrador.');}catch(Throwable $e){error_log('Aviso de correo pendiente: '.$e->getMessage());}
     return ['ok'=>true,'id'=>$id,'googleSynced'=>(bool)$driveFolder,'emailSent'=>$emailSent,'notice'=>'Solicitud registrada. La confirmación de disponibilidad se realizará manualmente.'];
+}
+
+
+function request_event(int $requestId, string $type, string $description, array $metadata=[]): void {
+    $actor=(string)($_SESSION['admin']['email']??'Sistema');
+    $q=db()->prepare('INSERT INTO request_events(request_id,event_type,description,metadata_json,actor_email) VALUES(?,?,?,?,?)');
+    $q->execute([$requestId,$type,clean_s($description,500),json_encode($metadata,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$actor]);
+}
+function get_request_row(int $id): ?array {
+    $q=db()->prepare('SELECT * FROM requests WHERE id=?');$q->execute([$id]);$row=$q->fetch();
+    return $row ?: null;
+}
+function request_budget_hash(array $budget): string {
+    return hash('sha256',json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
 }
 
 $path=trim((string)($_GET['path']??''),'/');$method=$_SERVER['REQUEST_METHOD']??'GET';$b=body_json();
@@ -81,7 +96,18 @@ try {
     if($path==='requests'&&$method==='POST'){if(!rate_ok('request',12,3600))out(['error'=>'Se ha alcanzado el límite temporal de solicitudes.'],429);try{$res=finish_request($b);out($res,201);}catch(InvalidArgumentException $e){out(['error'=>$e->getMessage()],400);}}
 
     if(str_starts_with($path,'admin/'))admin_required();
-    if($path==='admin/requests'&&$method==='GET'){$rows=db()->query('SELECT * FROM requests ORDER BY received_at DESC LIMIT 500')->fetchAll();foreach($rows as &$r){$r['form_json']=db_json($r['form_json']);$r['budget_json']=db_json($r['budget_json']);}out($rows);}
+    if($path==='admin/requests'&&$method==='GET'){
+        $rows=db()->query('SELECT * FROM requests ORDER BY received_at DESC LIMIT 500')->fetchAll();
+        $latest=db()->prepare("SELECT id,version_no,drive_file_id,content_hash,file_hash,created_at FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");
+        foreach($rows as &$r){
+            $r['form_json']=db_json($r['form_json']);$r['budget_json']=db_json($r['budget_json']);
+            $latest->execute([(int)$r['id']]);$doc=$latest->fetch()?:null;
+            $r['latest_budget_document']=$doc;
+            $r['budget_matches_latest_pdf']=$doc ? hash_equals((string)$doc['content_hash'],request_budget_hash($r['budget_json'])) : false;
+            $r['province']=lbdt_province_from_venue((string)$r['venue']);
+        }
+        out($rows);
+    }
     if($path==='admin/settings'&&$method==='GET'){$out=[];$q=db()->query("SELECT setting_key,setting_json FROM app_settings WHERE setting_key LIKE 'ui_%'");foreach($q as $r)$out[substr($r['setting_key'],3)]=db_json($r['setting_json']);$out['prices']=array_merge(default_budget_prices(),$out['prices']??[]);out($out);}
     if($path==='admin/settings/prices/reset'&&$method==='POST'){$prices=default_budget_prices();db_put_setting('ui_prices',$prices);out(['prices'=>$prices]);}
     if($path==='admin/email-templates'&&$method==='GET')out(['templates'=>get_email_templates()]);
@@ -92,9 +118,86 @@ try {
         db_put_setting('mail_templates',$templates);out(['ok'=>true,'templates'=>$templates]);
     }
     if(preg_match('#^admin/settings/(texts|questions|prices|extras)$#',$path,$m)&&$method==='PUT'){$v=$b['value']??null;if(!is_array($v))out(['error'=>'Configuración no válida'],400);db_put_setting('ui_'.$m[1],$v);out(['ok'=>true]);}
-    if(preg_match('#^admin/requests/(\d+)/status$#',$path,$m)&&$method==='PUT'){$status=clean_s($b['status']??'',40);if(!in_array($status,['Pendiente','Enviado','Aceptado','Rechazado','Reservado'],true))out(['error'=>'Estado no válido'],400);$q=db()->prepare('UPDATE requests SET status=? WHERE id=?');$q->execute([$status,(int)$m[1]]);out(['ok'=>true]);}
-    if(preg_match('#^admin/requests/(\d+)/budget$#',$path,$m)&&$method==='PUT'){$budget=$b['budget']??null;if(!is_array($budget))out(['error'=>'Presupuesto no válido'],400);$q=db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');$q->execute([json_encode($budget,JSON_UNESCAPED_UNICODE),(int)$m[1]]);out(['ok'=>true]);}
-    if(preg_match('#^admin/requests/(\d+)/pdf$#',$path,$m)&&$method==='GET'){$q=db()->prepare('SELECT * FROM requests WHERE id=?');$q->execute([(int)$m[1]]);$r=$q->fetch();if(!$r){http_response_code(404);exit;} $pdf=make_budget_pdf($r,db_json($r['budget_json']));header('Content-Type: application/pdf');header('Content-Disposition: attachment; filename="Presupuesto-'.$r['id'].'.pdf"');echo $pdf;exit;}
+    if(preg_match('#^admin/requests/(\d+)/status$#',$path,$m)&&$method==='PUT'){$status=clean_s($b['status']??'',40);if(!in_array($status,['Pendiente','En revisión','En preparación','PDF generado','Presupuesto enviado','Presupuesto aceptado','Presupuesto rechazado','Enviado','Aceptado','Rechazado','Reservado'],true))out(['error'=>'Estado no válido'],400);$q=db()->prepare('UPDATE requests SET status=? WHERE id=?');$q->execute([$status,(int)$m[1]]);out(['ok'=>true]);}
+    if(preg_match('#^admin/requests/(\d+)/history$#',$path,$m)&&$method==='GET'){
+        $q=db()->prepare('SELECT event_type,description,metadata_json,actor_email,created_at FROM request_events WHERE request_id=? ORDER BY created_at ASC,id ASC');
+        $q->execute([(int)$m[1]]);$events=$q->fetchAll();foreach($events as &$event)$event['metadata_json']=db_json($event['metadata_json']);out($events);
+    }
+    if(preg_match('#^admin/requests/(\d+)/send-budget$#',$path,$m)&&$method==='POST'){
+        $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        $q=db()->prepare("SELECT * FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");$q->execute([$id]);$doc=$q->fetch();
+        if(!$doc)out(['error'=>'Primero debes generar el PDF del presupuesto.'],409);
+        $currentBudget=db_json($row['budget_json']);$currentHash=request_budget_hash($currentBudget);
+        if(!hash_equals((string)$doc['content_hash'],$currentHash))out(['error'=>'Has modificado el presupuesto después de generar el PDF. Guarda los cambios y genera una nueva versión antes de enviarlo.'],409);
+        $budget=db_json($doc['content_json']);$pdf=make_budget_pdf($row,$budget);
+        if(!hash_equals((string)$doc['file_hash'],hash('sha256',$pdf)))out(['error'=>'No se ha podido validar la versión del PDF. Genera de nuevo el documento.'],409);
+        $subject=clean_s($b['subject']??'',200);$body=clean_s($b['body']??'',8000);
+        if(!$subject||!$body)out(['error'=>'El asunto y el mensaje del correo son obligatorios.'],400);
+        $variables=[
+            'nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),
+            'lugar'=>$row['venue'],'provincia'=>lbdt_province_from_venue((string)$row['venue']),
+            'email'=>$row['email'],'telefono'=>$row['phone'],'invitados'=>$row['guests'],
+            'modalidad'=>$row['performance'],'id_solicitud'=>$id,
+            'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/'
+        ];
+        $sent=send_templated_email('budget_to_couple',(string)$row['email'],$variables,
+            ['subject'=>$subject,'body'=>$body],
+            [['filename'=>$doc['filename'],'mime'=>'application/pdf','content'=>$pdf]]
+        );
+        if(!$sent)out(['error'=>'El servidor SMTP no está configurado o no ha enviado el correo.'],503);
+        $driveMailId=null;
+        try{
+            $folder=google_ensure_request_folder($row);
+            if($folder){
+                $archive="Para: ".$row['email']."\nAsunto: ".$subject."\nEnviado: ".date('c')."\n\n".$body;
+                $driveMailId=google_upload_text($folder,'Correo-presupuesto-v'.$doc['version_no'].'.txt',$archive);
+            }
+        }catch(Throwable $e){error_log('Email archive Drive request '.$id.': '.$e->getMessage());}
+        $actor=(string)($_SESSION['admin']['email']??'');
+        $ins=db()->prepare("INSERT INTO request_emails(request_id,template_key,recipient,subject,body,attachment_document_id,drive_file_id,send_status,actor_email,sent_at) VALUES(?,'budget_to_couple',?,?,?,?,?,'sent',?,NOW())");
+        $ins->execute([$id,$row['email'],$subject,$body,(int)$doc['id'],$driveMailId,$actor]);
+        $u=db()->prepare("UPDATE requests SET status='Presupuesto enviado' WHERE id=?");$u->execute([$id]);
+        request_event($id,'budget_email_sent','Presupuesto enviado a la pareja con PDF adjunto.',['document_version'=>(int)$doc['version_no'],'email_id'=>(int)db()->lastInsertId()]);
+        $row=get_request_row($id);if($row){try{google_sync_request_workflow($row);}catch(Throwable $e){error_log('Sheets email status update: '.$e->getMessage());}}
+        out(['ok'=>true,'sent'=>true,'status'=>'Presupuesto enviado','driveEmailSaved'=>(bool)$driveMailId]);
+    }
+    if(preg_match('#^admin/requests/(\d+)/budget$#',$path,$m)&&$method==='PUT'){
+        $budget=$b['budget']??null;if(!is_array($budget))out(['error'=>'Presupuesto no válido'],400);
+        $id=(int)$m[1];$q=db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');
+        $q->execute([json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$id]);
+        request_event($id,'budget_updated','Presupuesto interno guardado o modificado.');
+        $row=get_request_row($id);if($row){try{google_sync_request_workflow($row);}catch(Throwable $e){error_log('Sheets budget update: '.$e->getMessage());}}
+        out(['ok'=>true]);
+    }
+    if(preg_match('#^admin/requests/(\d+)/generate-pdf$#',$path,$m)&&$method==='POST'){
+        $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        $budget=db_json($row['budget_json']);$contentJson=json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+        $contentHash=hash('sha256',$contentJson);$pdf=make_budget_pdf($row,$budget);$fileHash=hash('sha256',$pdf);
+        $q=db()->prepare("SELECT COALESCE(MAX(version_no),0)+1 AS next_version FROM request_documents WHERE request_id=? AND document_type='budget'");
+        $q->execute([$id]);$version=(int)$q->fetchColumn();$filename='Presupuesto-'.$id.'-v'.$version.'.pdf';$driveId=null;
+        try{$folder=google_ensure_request_folder($row);if($folder)$driveId=google_upload_pdf($folder,$filename,$pdf);}
+        catch(Throwable $e){error_log('PDF Drive upload request '.$id.': '.$e->getMessage());}
+        $actor=(string)($_SESSION['admin']['email']??'');
+        $ins=db()->prepare("INSERT INTO request_documents(request_id,document_type,version_no,filename,drive_file_id,content_json,content_hash,file_hash,created_by) VALUES(?,'budget',?,?,?,?,?,?,?)");
+        $ins->execute([$id,$version,$filename,$driveId,$contentJson,$contentHash,$fileHash,$actor]);
+        $documentId=(int)db()->lastInsertId();
+        $u=db()->prepare("UPDATE requests SET status='PDF generado' WHERE id=?");$u->execute([$id]);
+        request_event($id,'budget_pdf_generated','PDF de presupuesto generado · versión '.$version,['version'=>$version,'document_id'=>$documentId,'drive_file_id'=>$driveId]);
+        $row=get_request_row($id);if($row){try{google_sync_request_workflow($row);}catch(Throwable $e){error_log('Sheets PDF status update: '.$e->getMessage());}}
+        out(['ok'=>true,'version'=>$version,'documentId'=>$documentId,'filename'=>$filename,'driveSaved'=>(bool)$driveId,'driveFileId'=>$driveId,'budgetHash'=>$contentHash]);
+    }
+    if(preg_match('#^admin/requests/(\d+)/pdf$#',$path,$m)&&$method==='GET'){
+        $id=(int)$m[1];$r=get_request_row($id);if(!$r){http_response_code(404);exit;}
+        $version=(int)($_GET['version']??0);
+        if($version>0){
+            $q=db()->prepare("SELECT content_json,filename FROM request_documents WHERE request_id=? AND document_type='budget' AND version_no=?");
+            $q->execute([$id,$version]);$doc=$q->fetch();if(!$doc){http_response_code(404);exit;}
+            $budget=db_json($doc['content_json']);$filename=$doc['filename'];
+        }else{$budget=db_json($r['budget_json']);$filename='Presupuesto-'.$id.'.pdf';}
+        $pdf=make_budget_pdf($r,$budget);header('Content-Type: application/pdf');header('Content-Length: '.strlen($pdf));
+        $download=($_GET['download']??'')==='1';header('Content-Disposition: '.($download?'attachment':'inline').'; filename="'.str_replace('"','',$filename).'"');
+        echo $pdf;exit;
+    }
     if($path==='admin/google-status'&&$method==='GET'){$q=db()->query('SELECT id FROM google_credentials WHERE id=1')->fetch();out(['connected'=>(bool)$q]);}
     if($path==='admin/google/connect'&&$method==='GET'){header('Location: /auth/google/start',true,302);exit;}
     out(['error'=>'Ruta no encontrada'],404);
