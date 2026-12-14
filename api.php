@@ -119,6 +119,10 @@ try {
     }
     if(preg_match('#^admin/settings/(texts|questions|prices|extras)$#',$path,$m)&&$method==='PUT'){$v=$b['value']??null;if(!is_array($v))out(['error'=>'Configuración no válida'],400);db_put_setting('ui_'.$m[1],$v);out(['ok'=>true]);}
     if(preg_match('#^admin/requests/(\d+)/status$#',$path,$m)&&$method==='PUT'){$status=clean_s($b['status']??'',40);if(!in_array($status,['Pendiente','En revisión','En preparación','PDF generado','Presupuesto enviado','Presupuesto aceptado','Presupuesto rechazado','Enviado','Aceptado','Rechazado','Reservado'],true))out(['error'=>'Estado no válido'],400);$q=db()->prepare('UPDATE requests SET status=? WHERE id=?');$q->execute([$status,(int)$m[1]]);out(['ok'=>true]);}
+    if(preg_match('#^admin/requests/(\d+)/communications$#',$path,$m)&&$method==='GET'){
+        $q=db()->prepare('SELECT id,template_key,recipient,subject,body,send_status,drive_file_id,sent_at,created_at FROM request_emails WHERE request_id=? ORDER BY created_at ASC,id ASC');
+        $q->execute([(int)$m[1]]);out($q->fetchAll());
+    }
     if(preg_match('#^admin/requests/(\d+)/history$#',$path,$m)&&$method==='GET'){
         $q=db()->prepare('SELECT event_type,description,metadata_json,actor_email,created_at FROM request_events WHERE request_id=? ORDER BY created_at ASC,id ASC');
         $q->execute([(int)$m[1]]);$events=$q->fetchAll();foreach($events as &$event)$event['metadata_json']=db_json($event['metadata_json']);out($events);
