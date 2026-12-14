@@ -16,7 +16,6 @@ jobs:
         run: |
           mkdir -p entrega/inc
           cp index.html api.php entrega/
-          mkdir -p entrega/inc
           cp inc/pdf.php entrega/inc/
           cat > entrega/LEEME.txt <<'EOF'
           Actualización del configurador La Banda del Titanic
