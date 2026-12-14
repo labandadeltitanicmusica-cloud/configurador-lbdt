@@ -28,8 +28,38 @@ function pdf_wrapped_lines(string $text, int $maxChars=78): array {
     if ($text === '') return [];
     return explode("\n", wordwrap($text, $maxChars, "\n", true));
 }
+function pdf_draw_wrapped_text(
+    string &$cmd,
+    float $x,
+    float $y,
+    int $size,
+    string $text,
+    string $font='F1',
+    array $rgb=[0.12,0.13,0.14],
+    int $maxChars=90,
+    float $leading=12
+): float {
+    foreach (pdf_wrapped_lines($text, $maxChars) as $line) {
+        $cmd .= pdf_text_cmd($x, $y, $size, $line, $font, $rgb);
+        $y -= $leading;
+    }
+    return $y;
+}
+function pdf_spanish_date(string $value): string {
+    if (trim($value) === '') return '—';
+    try {
+        $date = new DateTimeImmutable($value);
+    } catch (Throwable $e) {
+        return $value;
+    }
+    $months = [
+        1=>'enero', 2=>'febrero', 3=>'marzo', 4=>'abril',
+        5=>'mayo', 6=>'junio', 7=>'julio', 8=>'agosto',
+        9=>'septiembre', 10=>'octubre', 11=>'noviembre', 12=>'diciembre'
+    ];
+    return (int)$date->format('j').' de '.$months[(int)$date->format('n')].' de '.$date->format('Y');
+}
 function make_budget_pdf(array $request, array $budget): string {
-    $money = 'pdf_money';
     $base = max(0, (float)($budget['base'] ?? (
         (float)($budget['band']??0)+(float)($budget['sound']??0)+(float)($budget['travel']??0)+
         (float)($budget['log']??0)+(float)($budget['diet']??0)+(float)($budget['hotel']??0)+
@@ -42,82 +72,134 @@ function make_budget_pdf(array $request, array $budget): string {
     $depositBase = $base * $depositRate / 100;
     $depositVat = $depositBase * $vatRate / 100;
     $depositTotal = $depositBase + $depositVat;
-    $balanceBase = max(0, $base - $depositBase);
-    $balanceVat = max(0, $vat - $depositVat);
-    $balanceTotal = $balanceBase + $balanceVat;
-    $distanceKm = (float)($request['distance_km'] ?? ($budget['km'] ?? 0));
-    $date = (string)($request['wedding_date'] ?? '');
-    try { $date = (new DateTimeImmutable($date))->format('d/m/Y'); } catch (Throwable $e) {}
+
+    $directExpenses =
+        (float)($budget['travel'] ?? 0) +
+        (float)($budget['log'] ?? 0) +
+        (float)($budget['hotel'] ?? 0) +
+        (float)($budget['diet'] ?? 0);
+    $discount = max(0, (float)($budget['discount'] ?? 0));
+    $date = pdf_spanish_date((string)($request['wedding_date'] ?? ''));
+    $couple = trim((string)($request['couple_name'] ?? ''));
+    $venue = trim((string)($request['venue'] ?? ''));
+    $performance = trim((string)($request['performance'] ?? ''));
+    $interventionTime = trim((string)($request['intervention_time'] ?? ''));
+    $requestId = (string)($request['id'] ?? '');
 
     $cmd = '';
     // Cabecera corporativa.
     $cmd .= pdf_rect_cmd(0, 744, 595, 98, [0.075,0.082,0.090]);
     $cmd .= pdf_rect_cmd(0, 740, 595, 4, [0.85,0.66,0.31]);
     $cmd .= pdf_text_cmd(42, 803, 18, 'LA BANDA DEL TITANIC', 'F2', [0.96,0.95,0.91]);
-    $cmd .= pdf_text_cmd(42, 782, 9, 'MUSICA EN DIRECTO PARA VUESTRO GRAN DIA', 'F1', [0.83,0.81,0.76]);
-    $cmd .= pdf_text_cmd(405, 803, 11, 'PROPUESTA ECONOMICA', 'F2', [0.94,0.76,0.43]);
-    $cmd .= pdf_text_cmd(405, 783, 8, 'PRESUPUESTO #'.(string)($request['id'] ?? ''), 'F1', [0.90,0.89,0.85]);
+    $cmd .= pdf_text_cmd(42, 782, 9, 'Banda de Versiones - Bodas & Eventos', 'F1', [0.83,0.81,0.76]);
+    $cmd .= pdf_text_cmd(405, 803, 11, 'PRESUPUESTO #'.$requestId, 'F2', [0.94,0.76,0.43]);
 
-    $cmd .= pdf_text_cmd(42, 708, 15, 'Propuesta para '.(string)($request['couple_name'] ?? ''), 'F2', [0.12,0.13,0.14]);
-    $cmd .= pdf_text_cmd(42, 686, 9, 'Fecha de celebracion: '.$date, 'F1');
-    $cmd .= pdf_text_cmd(42, 670, 9, 'Lugar: '.(string)($request['venue'] ?? ''), 'F1');
-    $cmd .= pdf_text_cmd(42, 654, 9, 'Actuacion: '.(string)($request['performance'] ?? '').' · Hora: '.(string)($request['intervention_time'] ?? '—'), 'F1');
-    $cmd .= pdf_line_cmd(42, 638, 553, 638, [0.84,0.67,0.35], 1.1);
+    // Datos de la celebración.
+    $detailY = 708;
+    $detailY = pdf_draw_wrapped_text($cmd, 42, $detailY, 15, $couple, 'F2', [0.12,0.13,0.14], 66, 18);
+    $detailY -= 1;
+    $cmd .= pdf_text_cmd(42, $detailY, 9, 'Fecha: '.$date, 'F1');
+    $detailY -= 16;
+    $detailY = pdf_draw_wrapped_text($cmd, 42, $detailY, 9, 'Lugar: '.$venue, 'F1', [0.12,0.13,0.14], 94, 12);
+    $detailY -= 1;
+    $detailY = pdf_draw_wrapped_text($cmd, 42, $detailY, 9, 'Actuación: '.$performance, 'F1', [0.12,0.13,0.14], 94, 12);
+    $detailY = pdf_draw_wrapped_text($cmd, 42, $detailY, 9, 'Hora: '.($interventionTime !== '' ? $interventionTime : '—').'*', 'F1', [0.12,0.13,0.14], 94, 12);
+    $detailY -= 1;
+    $detailY = pdf_draw_wrapped_text(
+        $cmd, 52, $detailY, 8,
+        '* Horario aproximado en base a los horarios proporcionados, pendiente de confirmación exacta.',
+        'F1', [0.40,0.41,0.42], 112, 10
+    );
+    $detailY -= 5;
+    $cmd .= pdf_line_cmd(42, $detailY, 553, $detailY, [0.84,0.67,0.35], 1.1);
 
-    // Tabla de partidas.
-    $cmd .= pdf_text_cmd(42, 617, 9, 'CONCEPTO', 'F2', [0.42,0.36,0.27]);
-    $cmd .= pdf_text_cmd(462, 617, 9, 'IMPORTE', 'F2', [0.42,0.36,0.27]);
-    $cmd .= pdf_line_cmd(42, 608, 553, 608, [0.80,0.81,0.82], 0.7);
-    $items = [
-        ['Banda de versiones', (float)($budget['band'] ?? 0)],
-        ['Equipos de sonido e iluminacion', (float)($budget['sound'] ?? 0)],
+    // Presupuesto en cinco partidas principales.
+    $tableY = $detailY - 22;
+    $cmd .= pdf_text_cmd(42, $tableY, 9, 'CONCEPTO', 'F2', [0.42,0.36,0.27]);
+    $cmd .= pdf_text_cmd(462, $tableY, 9, 'IMPORTE', 'F2', [0.42,0.36,0.27]);
+    $cmd .= pdf_line_cmd(42, $tableY-9, 553, $tableY-9, [0.80,0.81,0.82], 0.7);
+    $y = $tableY - 29;
+
+    // 1. Banda de Versiones.
+    $cmd .= pdf_text_cmd(42, $y, 9, 'Banda de Versiones', 'F1', [0.17,0.18,0.19]);
+    $cmd .= pdf_text_cmd(462, $y, 9, pdf_money($budget['band'] ?? 0), 'F1', [0.17,0.18,0.19]);
+    $cmd .= pdf_line_cmd(42, $y-7, 553, $y-7, [0.91,0.91,0.91], 0.35);
+    $y -= 22;
+
+    // 2. Equipos de Sonido e Iluminación.
+    $cmd .= pdf_text_cmd(42, $y, 9, 'Equipos de Sonido & Iluminación', 'F1', [0.17,0.18,0.19]);
+    $cmd .= pdf_text_cmd(462, $y, 9, pdf_money($budget['sound'] ?? 0), 'F1', [0.17,0.18,0.19]);
+    $cmd .= pdf_line_cmd(42, $y-7, 553, $y-7, [0.91,0.91,0.91], 0.35);
+    $y -= 22;
+
+    // 3. Gastos Directos, con el desglose de sus cuatro conceptos.
+    $cmd .= pdf_text_cmd(42, $y, 9, 'Gastos Directos', 'F2', [0.17,0.18,0.19]);
+    $cmd .= pdf_text_cmd(462, $y, 9, pdf_money($directExpenses), 'F2', [0.17,0.18,0.19]);
+    $y -= 18;
+    $directItems = [
         ['Desplazamiento', (float)($budget['travel'] ?? 0)],
-        ['Logistica', (float)($budget['log'] ?? 0)],
-        ['Dietas', (float)($budget['diet'] ?? 0)],
+        ['Logística', (float)($budget['log'] ?? 0)],
         ['Alojamiento', (float)($budget['hotel'] ?? 0)],
-        ['Extras', (float)($budget['extras'] ?? 0)]
+        ['Dietas', (float)($budget['diet'] ?? 0)]
     ];
-    $y = 588;
-    foreach ($items as [$label, $amount]) {
-        $cmd .= pdf_text_cmd(42, $y, 9, $label, 'F1', [0.17,0.18,0.19]);
-        $cmd .= pdf_text_cmd(462, $y, 9, $money($amount), 'F1', [0.17,0.18,0.19]);
-        $cmd .= pdf_line_cmd(42, $y-7, 553, $y-7, [0.91,0.91,0.91], 0.35);
-        $y -= 22;
-        if ($label === 'Desplazamiento') {
-            $distance = number_format($distanceKm, 2, ',', '.');
-            $cmd .= pdf_text_cmd(52, $y, 7, 'Distancia calculada por Google Maps: '.$distance.' km por carretera desde Plaza de Castilla (solo ida).', 'F1', [0.40,0.41,0.42]);
-            $y -= 18;
-        }
+    foreach ($directItems as [$label, $amount]) {
+        $cmd .= pdf_text_cmd(55, $y, 8, $label, 'F1', [0.40,0.41,0.42]);
+        $cmd .= pdf_text_cmd(462, $y, 8, pdf_money($amount), 'F1', [0.40,0.41,0.42]);
+        $y -= 14;
     }
-    if ((float)($budget['discount'] ?? 0) > 0) {
-        $cmd .= pdf_text_cmd(42, $y, 9, 'Descuento', 'F1', [0.17,0.18,0.19]);
-        $cmd .= pdf_text_cmd(462, $y, 9, '-'.$money((float)$budget['discount']), 'F1', [0.17,0.18,0.19]);
-        $cmd .= pdf_line_cmd(42, $y-7, 553, $y-7, [0.91,0.91,0.91], 0.35);
-        $y -= 24;
+    $cmd .= pdf_line_cmd(42, $y+4, 553, $y+4, [0.91,0.91,0.91], 0.35);
+    $y -= 12;
+
+    // 4. Extras.
+    $cmd .= pdf_text_cmd(42, $y, 9, 'Extras', 'F1', [0.17,0.18,0.19]);
+    $cmd .= pdf_text_cmd(462, $y, 9, pdf_money($budget['extras'] ?? 0), 'F1', [0.17,0.18,0.19]);
+    $cmd .= pdf_line_cmd(42, $y-7, 553, $y-7, [0.91,0.91,0.91], 0.35);
+    $y -= 22;
+
+    // 5. Descuento por reserva anticipada: detalle pequeño solo cuando se aplica.
+    $discountLabel = $discount > 0 ? 'Descuento*' : 'Descuento';
+    $discountValue = $discount > 0 ? '-'.pdf_money($discount) : pdf_money(0);
+    $cmd .= pdf_text_cmd(42, $y, 9, $discountLabel, 'F1', [0.17,0.18,0.19]);
+    $cmd .= pdf_text_cmd(462, $y, 9, $discountValue, 'F1', [0.17,0.18,0.19]);
+    $y -= 14;
+    if ($discount > 0) {
+        $y = pdf_draw_wrapped_text(
+            $cmd, 52, $y, 7,
+            '* -10% en el precio de la Banda de Versiones realizando la reserva con más de 6 meses de antelación.',
+            'F1', [0.40,0.41,0.42], 118, 9
+        );
     }
 
-    // Totales.
-    $cmd .= pdf_rect_cmd(345, $y-70, 208, 82, [0.96,0.95,0.92]);
-    $cmd .= pdf_text_cmd(358, $y-10, 9, 'Base imponible', 'F1');
-    $cmd .= pdf_text_cmd(469, $y-10, 9, $money($base), 'F1');
-    $cmd .= pdf_text_cmd(358, $y-29, 9, 'IVA ('.number_format($vatRate,2,',','.').' %)', 'F1');
-    $cmd .= pdf_text_cmd(469, $y-29, 9, $money($vat), 'F1');
+    // Resumen económico.
+    $cmd .= pdf_rect_cmd(345, $y-72, 208, 82, [0.96,0.95,0.92]);
+    $cmd .= pdf_text_cmd(358, $y-9, 9, 'Base imponible', 'F2', [0.12,0.13,0.14]);
+    $cmd .= pdf_text_cmd(469, $y-9, 9, pdf_money($base), 'F2', [0.12,0.13,0.14]);
+    $cmd .= pdf_text_cmd(358, $y-28, 9, 'IVA ('.number_format($vatRate,2,',','.').' %)', 'F1');
+    $cmd .= pdf_text_cmd(469, $y-28, 9, pdf_money($vat), 'F1');
     $cmd .= pdf_line_cmd(358, $y-38, 540, $y-38, [0.78,0.70,0.55], 0.65);
     $cmd .= pdf_text_cmd(358, $y-57, 11, 'TOTAL', 'F2', [0.28,0.22,0.13]);
-    $cmd .= pdf_text_cmd(469, $y-57, 11, $money($total), 'F2', [0.28,0.22,0.13]);
+    $cmd .= pdf_text_cmd(469, $y-57, 11, pdf_money($total), 'F2', [0.28,0.22,0.13]);
 
-    // Anticipo separado: porcentaje de la base imponible + IVA aplicable.
-    $boxY = $y - 166;
-    $cmd .= pdf_rect_cmd(42, $boxY, 511, 76, [0.12,0.13,0.14]);
-    $cmd .= pdf_rect_cmd(42, $boxY+72, 511, 4, [0.85,0.66,0.31]);
-    $cmd .= pdf_text_cmd(57, $boxY+53, 10, 'ANTICIPO PARA LA RESERVA · '.number_format($depositRate,0).' % DE LA BASE IMPONIBLE', 'F2', [0.95,0.78,0.48]);
-    $cmd .= pdf_text_cmd(57, $boxY+34, 8, 'Base del anticipo: '.$money($depositBase), 'F1', [0.95,0.94,0.91]);
-    $cmd .= pdf_text_cmd(57, $boxY+18, 8, 'IVA del anticipo ('.number_format($vatRate,2,',','.').' %): '.$money($depositVat), 'F1', [0.95,0.94,0.91]);
-    $cmd .= pdf_text_cmd(365, $boxY+27, 12, 'TOTAL: '.$money($depositTotal), 'F2', [0.95,0.78,0.48]);
+    // Reserva: texto y anticipo desglosado en blanco.
+    $reserveY = $y - 215;
+    $cmd .= pdf_rect_cmd(42, $reserveY, 511, 132, [0.12,0.13,0.14]);
+    $cmd .= pdf_rect_cmd(42, $reserveY+128, 511, 4, [0.85,0.66,0.31]);
+    $cmd .= pdf_text_cmd(57, $reserveY+109, 11, 'RESERVA', 'F2', [0.95,0.78,0.48]);
+    $reservationText = 'Para la reserva de la fecha será necesario realizar un anticipo del '.number_format($depositRate,0).' % tras la comprobación de la disponibilidad de la fecha por nuestra parte y emisión de la factura correspondiente.';
+    pdf_draw_wrapped_text($cmd, 57, $reserveY+89, 8, $reservationText, 'F1', [0.95,0.94,0.91], 104, 11);
+    $cmd .= pdf_text_cmd(57, $reserveY+53, 8, 'Base del anticipo: '.pdf_money($depositBase), 'F1', [0.95,0.94,0.91]);
+    $cmd .= pdf_text_cmd(57, $reserveY+39, 8, 'IVA del anticipo: '.pdf_money($depositVat), 'F1', [0.95,0.94,0.91]);
+    $cmd .= pdf_text_cmd(57, $reserveY+23, 9, 'Total del anticipo: '.pdf_money($depositTotal), 'F2', [0.95,0.94,0.91]);
 
-    $footerY = max(48, $boxY - 38);
-    $cmd .= pdf_text_cmd(42, $footerY, 8, 'El 80 % restante y su calendario de pago se trataran posteriormente de forma individual.', 'F1', [0.30,0.31,0.32]);
-    $cmd .= pdf_text_cmd(42, $footerY-15, 8, 'La fecha no queda reservada hasta confirmar personalmente la disponibilidad y completar la reserva.', 'F1', [0.30,0.31,0.32]);
+    // Condiciones de pago y reserva.
+    $footerY = $reserveY - 25;
+    $cmd .= pdf_text_cmd(42, $footerY, 8, 'El 80 % restante será abonado la semana previa a la fecha.', 'F1', [0.30,0.31,0.32]);
+    $footerY -= 15;
+    $footerY = pdf_draw_wrapped_text(
+        $cmd, 42, $footerY, 8,
+        'La fecha no quedará reservada hasta confirmar personalmente la disponibilidad, emitir la factura correspondiente y recibir el justificante del pago de la misma.',
+        'F1', [0.30,0.31,0.32], 112, 10
+    );
     $cmd .= pdf_line_cmd(42, 38, 553, 38, [0.84,0.67,0.35], 0.8);
     $cmd .= pdf_text_cmd(42, 23, 7, 'La Banda del Titanic · Desarrollado por Guille Manzanares', 'F1', [0.43,0.44,0.45]);
 
