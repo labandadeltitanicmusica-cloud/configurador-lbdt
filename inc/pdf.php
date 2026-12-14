@@ -272,7 +272,7 @@ function make_budget_pdf(array $request, array $budget): string {
 
     // 3. Gastos Directos, con el desglose de sus cuatro conceptos.
     $cmd .= pdf_text_cmd(42, $y, 9, 'Gastos Directos', 'F1', [0.17,0.18,0.19]);
-    $cmd .= pdf_text_right_cmd(553, $y, 9, pdf_money($directExpenses), 'F2', [0.17,0.18,0.19]);
+    $cmd .= pdf_text_right_cmd(553, $y, 9, pdf_money($directExpenses), 'F1', [0.17,0.18,0.19]);
     $y -= 18;
     $directItems = [
         ['Desplazamiento', (float)($budget['travel'] ?? 0)],
@@ -343,18 +343,15 @@ function make_budget_pdf(array $request, array $budget): string {
     $footerY = $reserveY - 25;
     $cmd .= pdf_text_cmd(42, $footerY, 8, 'El 80 % restante será abonado la semana previa a la fecha.', 'F1', [0.30,0.31,0.32]);
     $footerY -= 15;
-    $footerY = pdf_draw_justified_paragraph(
-        $cmd, 42, $footerY, 7,
-        'La fecha no quedará reservada hasta confirmar personalmente la disponibilidad, emitir la factura correspondiente y recibir el justificante del pago de la misma.',
-        511, 'F1', [0.30,0.31,0.32], 9, false
-    );
+    $footerText = 'La fecha no quedará reservada hasta confirmar personalmente la disponibilidad, emitir la factura correspondiente y recibir el justificante del pago de la misma.';
+    $cmd .= pdf_justified_line_cmd(42, $footerY, 511, 6, $footerText, 'F1', [0.30,0.31,0.32]);
     $cmd .= pdf_line_cmd(42, 38, 553, 38, [0.84,0.67,0.35], 0.8);
     $cmd .= pdf_text_cmd(42, 23, 7, 'La Banda del Titanic · Desarrollado por Guille Manzanares', 'F1', [0.43,0.44,0.45]);
 
     $objects = [];
     $objects[] = '<< /Type /Catalog /Pages 2 0 R >>';
     $objects[] = '<< /Type /Pages /Kids [3 0 R] /Count 1 >>';
-    $objects[] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 8 0 R >>';
+    $objects[] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 7 0 R >>';
     $objects[] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
     $objects[] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
     $objects[] = '<< /Title ('.pdf_text($documentTitle).') /Author (La Banda del Titanic) /Creator (La Banda del Titanic) >>';
@@ -368,6 +365,6 @@ function make_budget_pdf(array $request, array $budget): string {
     $xref = strlen($pdf);
     $pdf .= "xref\n0 ".(count($objects)+1)."\n0000000000 65535 f \n";
     for ($i=1; $i<count($offsets); $i++) $pdf .= sprintf('%010d 00000 n ', $offsets[$i])."\n";
-    $pdf .= "trailer\n<< /Size ".(count($objects)+1)." /Root 1 0 R /Info 7 0 R >>\nstartxref\n".$xref."\n%%EOF";
+    $pdf .= "trailer\n<< /Size ".(count($objects)+1)." /Root 1 0 R /Info 6 0 R >>\nstartxref\n".$xref."\n%%EOF";
     return $pdf;
 }
