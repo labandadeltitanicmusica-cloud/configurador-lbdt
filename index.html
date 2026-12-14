@@ -76,13 +76,14 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
     <div class="field age-field"><label>Rango de edad predominante</label><div class="age-range"><input id="ageFrom" type="number" min="0" max="120" maxlength="3" placeholder="Desde" aria-label="Edad desde" oninput="if(this.value.length>3)this.value=this.value.slice(0,3)"><span>a</span><input id="ageTo" type="number" min="0" max="120" maxlength="3" placeholder="Hasta" aria-label="Edad hasta" oninput="if(this.value.length>3)this.value=this.value.slice(0,3)"></div></div>
     <div class="field"><label for="nationality">Nacionalidad predominante de los invitados</label><input id="nationality" placeholder="Opcional"></div>
    </div>
+   <div class="warning" id="guestWarning">Para más de 500 invitados, contactad directamente. No se generará presupuesto automático.</div>
   </section>
   <section class="panel">
    <div class="section"><div class="num">04</div><div><h2>Actuación</h2><p>¿En qué momento queréis que actúe la banda?</p></div></div>
    <div class="choicegrid">
-    <label class="choice"><input type="radio" name="act" value="cocktail" checked><b>Cóctel</b><small>2.000 €</small></label>
-    <label class="choice"><input type="radio" name="act" value="barra"><b>Barra libre</b><small>2.000 €</small></label>
-    <label class="choice"><input type="radio" name="act" value="both"><b>Ambas</b><small>3.500 €</small></label>
+    <label class="choice"><input type="radio" name="act" value="cocktail" checked><b>Cóctel</b><small>Actuación durante el cóctel</small></label>
+    <label class="choice"><input type="radio" name="act" value="barra"><b>Barra libre</b><small>Actuación durante la barra libre</small></label>
+    <label class="choice"><input type="radio" name="act" value="both"><b>Ambas</b><small>Cóctel y barra libre</small></label>
    </div>
   </section>
   <section class="panel">
@@ -93,25 +94,6 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
    <button class="primary" id="submit">Obtener presupuesto y disponibilidad de la fecha</button><div class="status" id="status" role="status"></div>
   </section>
  </div>
- <aside>
-  <section class="panel budget">
-   <h2>Presupuesto</h2><div class="sub">Desglose orientativo de los servicios</div>
-   <div class="group">Banda y equipos</div>
-   <div class="line"><span>Banda de versiones</span><b id="band">2.000,00 €</b></div>
-   <div class="line"><span>Equipos de sonido e iluminación</span><b id="sound">600,00 €</b></div>
-   <div class="group">Desplazamiento y logística</div>
-   <div class="line"><span>Desplazamiento</span><b id="travelLine">0,00 €</b></div>
-   <div class="line"><span>Logística</span><b id="logistics">0,00 €</b></div>
-   <div class="group">Dietas y alojamiento</div>
-   <div class="line"><span>Dietas</span><b id="diet">0,00 €</b></div>
-   <div class="line"><span>Alojamiento</span><b id="hotel">0,00 €</b></div>
-   <div class="group">Extras</div><div class="line"><span id="extrasLabel">No se requieren</span><b id="extras">0,00 €</b></div>
-   <div class="totalbox"><div class="totalrow"><span>Base imponible</span><b id="base">2.600,00 €</b></div><div class="totalrow"><span>IVA (21 %)</span><b id="vat">546,00 €</b></div><div class="totalrow grand"><span>Total</span><b id="total">3.146,00 €</b></div><div class="deposit">Anticipo de reserva (20 %): <span id="deposit">629,20 €</span></div></div>
-   <div class="warning" id="guestWarning">Contactad directamente para más de 500 invitados. No se generará presupuesto automático.</div>
-   <div class="hint" style="margin-top:12px">La fecha no queda reservada hasta que La Banda del Titanic confirme su disponibilidad.</div>
-  </section>
-
- </aside>
  </div>
 </div>
 
@@ -124,6 +106,7 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
   <button class="tabbtn" data-tab="questions">Preguntas y respuestas</button>
   <button class="tabbtn" data-tab="prices">Precios y fórmulas</button>
   <button class="tabbtn" data-tab="extrasAdmin">Extras</button>
+  <button class="tabbtn" data-tab="emails">Plantillas de correo</button>
  </div>
  <section id="tab-requests" class="panel">
   <div class="section"><div class="num">01</div><div><h2>Peticiones recibidas</h2><p>Consulta, seguimiento y estado de las solicitudes</p></div></div>
@@ -179,24 +162,24 @@ Ambas</textarea></div>
  <section id="tab-prices" class="panel" hidden>
   <div class="section"><div class="num">03</div><div><h2>Precios y fórmulas</h2><p>Parámetros económicos editables</p></div></div>
   <div class="admin-grid">
-   <div class="admin-card"><h3>Banda · Cóctel (€)</h3><input id="pCocktail" type="number" value="2000"></div>
-   <div class="admin-card"><h3>Banda · Barra libre (€)</h3><input id="pBar" type="number" value="2000"></div>
-   <div class="admin-card"><h3>Banda · Ambas (€)</h3><input id="pBoth" type="number" value="3500"></div>
-   <div class="admin-card"><h3>Sonido e iluminación · base (€)</h3><input id="pSound" type="number" value="600"></div>
-   <div class="admin-card"><h3>Desplazamiento · €/km</h3><input id="pKm" type="number" step=".01" value="1.2"></div>
-   <div class="admin-card"><h3>IVA (%)</h3><input id="pVat" type="number" value="21"></div>
-   <div class="admin-card"><h3>Anticipo (%)</h3><input id="pDeposit" type="number" value="20"></div>
-   <div class="admin-card"><h3>Descuento anticipado (%)</h3><input id="pDiscount" type="number" value="10"></div>
-   <div class="admin-card"><h3>Distancia larga (km)</h3><input id="pLongKm" type="number" value="300"></div>
-   <div class="admin-card"><h3>Dietas principales (€)</h3><input id="pDiet" type="number" value="150"></div>
-   <div class="admin-card"><h3>Suplemento dietas por disponibilidad (€)</h3><input id="pDietExtra" type="number" value="100"></div>
-   <div class="admin-card"><h3>Alojamiento (€)</h3><input id="pHotel" type="number" value="300"></div>
-   <div class="admin-card"><h3>Incremento por acceso complicado (%)</h3><input id="pHardPct" type="number" value="20"></div>
-   <div class="admin-card"><h3>Logística · acceso medio (€)</h3><input id="pMedium" type="number" value="100"></div>
-   <div class="admin-card"><h3>Logística · acceso complicado (€)</h3><input id="pHard" type="number" value="200"></div>
-   <div class="admin-card"><h3>Sonido · tramo 200–299 (€)</h3><input id="pTier1" type="number" value="200"></div>
-   <div class="admin-card"><h3>Sonido · tramo 300–399 (€)</h3><input id="pTier2" type="number" value="400"></div>
-   <div class="admin-card"><h3>Sonido · tramo 400–500 (€)</h3><input id="pTier3" type="number" value="600"></div>
+   <div class="admin-card"><h3>Banda · Cóctel (€)</h3><input id="pCocktail" type="number"></div>
+   <div class="admin-card"><h3>Banda · Barra libre (€)</h3><input id="pBar" type="number"></div>
+   <div class="admin-card"><h3>Banda · Ambas (€)</h3><input id="pBoth" type="number"></div>
+   <div class="admin-card"><h3>Sonido e iluminación · base (€)</h3><input id="pSound" type="number"></div>
+   <div class="admin-card"><h3>Desplazamiento · €/km</h3><input id="pKm" type="number" step=".01"></div>
+   <div class="admin-card"><h3>IVA (%)</h3><input id="pVat" type="number"></div>
+   <div class="admin-card"><h3>Anticipo (%)</h3><input id="pDeposit" type="number"></div>
+   <div class="admin-card"><h3>Descuento anticipado (%)</h3><input id="pDiscount" type="number"></div>
+   <div class="admin-card"><h3>Distancia larga (km)</h3><input id="pLongKm" type="number"></div>
+   <div class="admin-card"><h3>Dietas principales (€)</h3><input id="pDiet" type="number"></div>
+   <div class="admin-card"><h3>Suplemento dietas por disponibilidad (€)</h3><input id="pDietExtra" type="number"></div>
+   <div class="admin-card"><h3>Alojamiento (€)</h3><input id="pHotel" type="number"></div>
+   <div class="admin-card"><h3>Incremento por acceso complicado (%)</h3><input id="pHardPct" type="number"></div>
+   <div class="admin-card"><h3>Logística · acceso medio (€)</h3><input id="pMedium" type="number"></div>
+   <div class="admin-card"><h3>Logística · acceso complicado (€)</h3><input id="pHard" type="number"></div>
+   <div class="admin-card"><h3>Sonido · tramo 200–299 (€)</h3><input id="pTier1" type="number"></div>
+   <div class="admin-card"><h3>Sonido · tramo 300–399 (€)</h3><input id="pTier2" type="number"></div>
+   <div class="admin-card"><h3>Sonido · tramo 400–500 (€)</h3><input id="pTier3" type="number"></div>
   </div>
   <div class="admin-actions"><button class="primary" style="max-width:240px" id="savePrices">Guardar y recalcular</button><button class="secondary" id="resetPrices">Restaurar valores iniciales</button></div>
  </section>
@@ -205,14 +188,28 @@ Ambas</textarea></div>
   <div class="admin-grid" id="extraEditors"></div>
   <div class="admin-actions" style="gap:9px;flex-wrap:wrap"><button class="secondary" style="max-width:220px" id="addExtra">+ Añadir extra</button><button class="primary" style="max-width:240px" id="saveExtras">Guardar extras</button></div>
  </section>
+ <section id="tab-emails" class="panel" hidden>
+  <div class="section"><div class="num">05</div><div><h2>Plantillas de correo</h2><p>Personaliza los mensajes que utilizará el configurador. Son textos base editables; antes del envío definitivo podrás revisar el mensaje de cada pareja.</p></div></div>
+  <div class="notice">Puedes utilizar estas variables: {{nombre_pareja}}, {{fecha_boda}}, {{lugar}}, {{modalidad}}, {{invitados}}, {{email}}, {{telefono}}, {{id_solicitud}}, {{enlace_area_personal}}, {{enlace_aceptacion}} y {{enlace_datos_facturacion}}. Las variables todavía no disponibles quedarán preparadas para las siguientes fases.</div>
+  <div class="admin-grid" id="emailTemplateEditors" style="margin-top:12px"></div>
+  <div class="admin-actions"><button class="primary" style="max-width:260px" id="saveEmailTemplates">Guardar plantillas de correo</button></div>
+ </section>
 </div>
 </main>
 <div id="loginOverlay" hidden style="position:fixed;inset:0;background:#000b;z-index:100;display:grid;place-items:center;padding:18px"><form id="loginForm" class="panel" style="width:min(420px,100%);margin:0"><h2>Acceso al área personal</h2><p class="hint">Solo personal autorizado.</p><label for="loginEmail">Correo</label><input id="loginEmail" type="email" autocomplete="username" required value=""><label for="loginPassword" style="margin-top:12px">Contraseña</label><input id="loginPassword" type="password" autocomplete="current-password" required><button class="primary" type="submit">Entrar</button><p class="status" id="loginStatus" role="status"></p><button class="secondary" type="button" id="cancelLogin">Cancelar</button></form></div>
 <footer>La Banda del Titanic · Desarrollado por Guille Manzanares</footer>
 <script>
 const $=id=>document.getElementById(id), euro=n=>new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(n);
-const defaultPrices={cocktail:2000,bar:2000,both:3500,sound:600,km:1.2,vat:21,deposit:20,discount:10,longKm:300,diet:150,dietExtra:100,hotel:300,hardPct:20,medium:100,hard:200,tier1:200,tier2:400,tier3:600};
-let prices={...defaultPrices};
+const priceKeys=['cocktail','bar','both','sound','km','vat','deposit','discount','longKm','diet','dietExtra','hotel','hardPct','medium','hard','tier1','tier2','tier3'];
+let prices={};
+let emailTemplates={};
+const emailTemplateDefs=[
+ {key:'admin_new_request',title:'Aviso interno: nueva solicitud',description:'Se envía a administración cuando entra una petición.'},
+ {key:'budget_to_couple',title:'Envío del presupuesto a la pareja',description:'Plantilla para acompañar el PDF una vez revisado y aprobado.'},
+ {key:'availability_yes',title:'Disponibilidad confirmada',description:'Plantilla para comunicar que sí hay disponibilidad.'},
+ {key:'availability_no',title:'Sin disponibilidad',description:'Plantilla para comunicar que no podemos atender esa fecha.'},
+ {key:'invoice_details',title:'Solicitud de datos de facturación',description:'Plantilla para pedir los datos necesarios para la factura de reserva.'}
+];
 let extrasConfig=[{name:'Extra 1',price:0},{name:'Extra 2',price:0},{name:'Extra 3',price:0},{name:'Extra 4',price:0}];
 let requests=[];
 requests.forEach(r=>{if(r.budgetLines&&!r.originalBudgetLines)r.originalBudgetLines={...r.budgetLines};if(r.originalVatRate==null)r.originalVatRate=r.vatRate??prices.vat;});
@@ -224,33 +221,20 @@ $('timeHour').addEventListener('change',syncCeremonyTime);$('timeMinute').addEve
 function act(){return document.querySelector('[name="act"]:checked').value}function access(){return document.querySelector('[name="access"]:checked').value}function val(id){return $(id).value}
 function addMinutes(time,mins){if(!time)return '—';let [h,m]=time.split(':').map(Number),total=(h*60+m+mins)%(24*60);return String(Math.floor(total/60)).padStart(2,'0')+':'+String(total%60).padStart(2,'0')}
 function calc(){
- const guests=Number(val('guests'))||0,over=guests>500;$('guestWarning').classList.toggle('show',over);
- let band=act()==='both'?prices.both:act()==='barra'?prices.bar:prices.cocktail;
- let sound=prices.sound;if(guests>=200&&guests<=299)sound+=prices.tier1;else if(guests>=300&&guests<=399)sound+=prices.tier2;else if(guests>=400&&guests<=500)sound+=prices.tier3;
- let km=selected?selected.km:0,travel=km*prices.km,t=val('time'),cocktail=act()!=='barra',barra=act()!=='cocktail';
- let main=km>prices.longKm&&((t&&t<'14:00'&&cocktail)||(t&&t>='16:00'&&barra));
- let avail=km>prices.longKm&&(val('availability')==='4'||val('availability')==='more')&&(cocktail||barra);
- let diet=(main?prices.diet:0)+(avail?prices.dietExtra:0),hotel=main?prices.hotel:0,log=access()==='Complicado'?prices.hard:access()==='Medio'?prices.medium:0;
- if(access()==='Complicado'){diet*=1+prices.hardPct/100;hotel*=1+prices.hardPct/100}
- let extrasTotal=0,extraNames=[];extrasConfig.forEach((e,i)=>{if($('ex'+(i+1)).checked){extrasTotal+=Number(e.price)||0;extraNames.push(e.name)}});
- let pre=band+sound+travel+diet+hotel+log+extrasTotal;
- let ddate=val('date')?new Date(val('date')+'T12:00:00'):null,limit=new Date();limit.setMonth(limit.getMonth()+6);
- let eligible=ddate&&ddate>limit,discount=eligible?pre*prices.discount/100:0,base=Math.max(0,pre-discount),vat=base*prices.vat/100,total=base+vat;
- $('band').textContent=euro(band);$('sound').textContent=euro(sound);$('km').textContent=selected?km+' km':'— km';$('travelLine').textContent=euro(travel);$('diet').textContent=euro(diet);$('hotel').textContent=euro(hotel);$('logistics').textContent=euro(log);$('extras').textContent=euro(extrasTotal);$('extrasLabel').textContent=extraNames.length?extraNames.join(', '):'No se requieren';
- if(eligible){$('discountLine')?.removeAttribute('hidden')}else{$('discountLine')?.setAttribute('hidden','')}
- $('base').textContent=euro(base);$('vat').textContent=euro(vat);$('total').textContent=euro(total);$('deposit').textContent=euro(total*prices.deposit/100);
- // Horarios orientativos: intervalos consecutivos establecidos por el usuario.
+ const guests=Number(val('guests'))||0,warning=$('guestWarning');
+ if(warning)warning.classList.toggle('show',guests>500);
+ $('km').textContent=selected?selected.km+' km':'— km';
  const ceremony=val('time'),same=$('samePlace').checked;
  $('sGuests').textContent=ceremony?addMinutes(ceremony,-30):'—';
  $('sCeremony').textContent=ceremony||'—';
- let cocktailTime=ceremony?addMinutes(ceremony,same?60:90):'';
+ const cocktailTime=ceremony?addMinutes(ceremony,same?60:90):'';
  $('sCocktail').textContent=cocktailTime||'—';
- let banquet=cocktailTime?addMinutes(cocktailTime,90):'';
+ const banquet=cocktailTime?addMinutes(cocktailTime,90):'';
  $('sBanquet').textContent=banquet||'—';
- let bandTime=banquet?addMinutes(banquet,150):'';
+ const bandTime=banquet?addMinutes(banquet,150):'';
  $('sBand').textContent=bandTime||'—';
  $('sDJ').textContent=bandTime?addMinutes(bandTime,120):'—';
- return {band,sound,travel,diet,hotel,log,extrasTotal,base,vat,total,km};
+ return {km:selected?selected.km:0};
 }
 $('organizer').onchange=()=>{$('organizerBox').hidden=!$('organizer').checked};
 $('samePlace').onchange=()=>{$('ceremonyBox').hidden=$('samePlace').checked;calc()};
@@ -260,12 +244,32 @@ document.addEventListener('click',e=>{if(!e.target.closest('.autocomplete'))$('s
 document.querySelectorAll('input,select,textarea').forEach(el=>el.addEventListener('change',calc));document.querySelectorAll('[name="act"],[name="access"]').forEach(el=>el.addEventListener('change',calc));
 function switchView(which){let admin=which==='admin';$('publicView').hidden=admin;$('adminView').hidden=!admin;$('publicNav').classList.toggle('active',!admin);$('adminNav').classList.toggle('active',admin)}
 async function api(url,options={}){const r=await fetch(url,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});if(!r.ok){let d={};try{d=await r.json()}catch{}throw new Error(d.error||'Error de comunicación');}return r.status===204?null:r.json();}
-async function loadPublicConfig(){try{const c=await api('/api/public/config');if(c.prices){prices={...defaultPrices,...c.prices};}if(Array.isArray(c.extras)){extrasConfig=c.extras;renderPublicExtras();}if(c.texts){if(c.texts.title)$('publicTitle').textContent=c.texts.title;if(c.texts.intro)$('publicIntro').textContent=c.texts.intro;if(c.texts.submit)$('submit').textContent=c.texts.submit;if(c.texts.access){const n=document.querySelector('.notice strong');if(n)n.nextSibling.textContent=' '+c.texts.access;}if(c.texts.sound)document.querySelectorAll('.notice')[1].textContent=c.texts.sound;if(c.texts.schedule)document.querySelector('.schedule-note').textContent=c.texts.schedule;}if(c.questions){const q=c.questions;const labelMap={couple:'qCouple',email:'qEmail',phone:'qPhone',date:'qDate',venue:'qVenue',guests:'qGuests',space:'qSpace',availability:'qAvailability'};for(const [id,key] of Object.entries(labelMap)){const el=document.querySelector('label[for="'+id+'"]');if(el&&q[key])el.textContent=q[key];}if(q.qOrganizer){const org=document.querySelector('label.checkline');if(org)org.lastChild.textContent=' '+q.qOrganizer;}}calc();}catch(e){console.error('No se pudo cargar la configuración pública:',e.message);}}
+async function loadPublicConfig(){try{const c=await api('/api/public/config');if(Array.isArray(c.extras)){extrasConfig=c.extras;renderPublicExtras();}if(c.texts){if(c.texts.title)$('publicTitle').textContent=c.texts.title;if(c.texts.intro)$('publicIntro').textContent=c.texts.intro;if(c.texts.submit)$('submit').textContent=c.texts.submit;if(c.texts.access){const n=document.querySelector('.notice strong');if(n)n.nextSibling.textContent=' '+c.texts.access;}if(c.texts.sound)document.querySelectorAll('.notice')[1].textContent=c.texts.sound;if(c.texts.schedule)document.querySelector('.schedule-note').textContent=c.texts.schedule;}if(c.questions){const q=c.questions;const labelMap={couple:'qCouple',email:'qEmail',phone:'qPhone',date:'qDate',venue:'qVenue',guests:'qGuests',space:'qSpace',availability:'qAvailability'};for(const [id,key] of Object.entries(labelMap)){const el=document.querySelector('label[for="'+id+'"]');if(el&&q[key])el.textContent=q[key];}if(q.qOrganizer){const org=document.querySelector('label.checkline');if(org)org.lastChild.textContent=' '+q.qOrganizer;}}calc();}catch(e){console.error('No se pudo cargar la configuración pública:',e.message);}}
 async function saveSetting(key,value){return api('/api/admin/settings/'+key,{method:'PUT',body:JSON.stringify({value})})}
 function readTextSettings(){return {title:val('editTitle'),intro:val('editIntro'),access:val('editAccess'),sound:val('editSound'),schedule:val('editSchedule'),submit:val('editSubmit')}}
 function readQuestionSettings(){return Object.fromEntries(['qCouple','qOrganizer','qEmail','qPhone','qDate','qTime','qVenue','qGuests','qSpace','qAccess','qAvailability','qAct','optsSpace','optsAvailability','optsAccess','optsAct','descAccess1','descAccess2','descAccess3'].map(id=>[id,val(id)]))}
-function readPriceSettings(){return Object.fromEntries(Object.keys(defaultPrices).map(k=>[k,Number(val('p'+k[0].toUpperCase()+k.slice(1)))||0]))}
-async function loadPersistentSettings(){const c=await api('/api/admin/settings');if(c.prices){prices={...defaultPrices,...c.prices};loadPriceInputs()}if(Array.isArray(c.extras)){extrasConfig=c.extras;renderExtrasAdmin();renderPublicExtras()}if(c.texts){const map={editTitle:'title',editIntro:'intro',editAccess:'access',editSound:'sound',editSchedule:'schedule',editSubmit:'submit'};for(const [id,k] of Object.entries(map))if(c.texts[k]!=null&&$(id))$(id).value=c.texts[k];applyTexts()}if(c.questions){for(const [id,v] of Object.entries(c.questions))if($(id))$(id).value=v;applyQuestionSettings()}calc()}
+function readPriceSettings(){return Object.fromEntries(priceKeys.map(k=>[k,Number(val('p'+k[0].toUpperCase()+k.slice(1)))||0]))}
+async function loadPersistentSettings(){const c=await api('/api/admin/settings');if(c.prices){prices={...c.prices};loadPriceInputs()}if(Array.isArray(c.extras)){extrasConfig=c.extras;renderExtrasAdmin();renderPublicExtras()}if(c.texts){const map={editTitle:'title',editIntro:'intro',editAccess:'access',editSound:'sound',editSchedule:'schedule',editSubmit:'submit'};for(const [id,k] of Object.entries(map))if(c.texts[k]!=null&&$(id))$(id).value=c.texts[k];applyTexts()}if(c.questions){for(const [id,v] of Object.entries(c.questions))if($(id))$(id).value=v;applyQuestionSettings()}await loadEmailTemplates();calc()}
+async function loadEmailTemplates(){const data=await api('/api/admin/email-templates');emailTemplates=data.templates||{};renderEmailTemplates();}
+function renderEmailTemplates(){
+ const host=$('emailTemplateEditors');if(!host)return;host.innerHTML='';
+ emailTemplateDefs.forEach(def=>{
+  const data=emailTemplates[def.key]||{subject:'',body:''},card=document.createElement('div');card.className='admin-card';
+  const heading=document.createElement('h3');heading.textContent=def.title;card.appendChild(heading);
+  const description=document.createElement('p');description.textContent=def.description;card.appendChild(description);
+  const subjectLabel=document.createElement('label');subjectLabel.textContent='Asunto';subjectLabel.htmlFor='mail_'+def.key+'_subject';card.appendChild(subjectLabel);
+  const subject=document.createElement('input');subject.id='mail_'+def.key+'_subject';subject.maxLength=200;subject.value=data.subject||'';card.appendChild(subject);
+  const bodyLabel=document.createElement('label');bodyLabel.textContent='Mensaje';bodyLabel.htmlFor='mail_'+def.key+'_body';bodyLabel.style.marginTop='9px';card.appendChild(bodyLabel);
+  const body=document.createElement('textarea');body.id='mail_'+def.key+'_body';body.rows=8;body.style.minHeight='150px';body.value=data.body||'';card.appendChild(body);
+  host.appendChild(card);
+ });
+}
+$('saveEmailTemplates').onclick=async()=>{
+ const templates={};
+ emailTemplateDefs.forEach(def=>{templates[def.key]={subject:val('mail_'+def.key+'_subject'),body:val('mail_'+def.key+'_body')}});
+ try{const saved=await api('/api/admin/email-templates',{method:'PUT',body:JSON.stringify({templates})});emailTemplates=saved.templates||templates;alert('Plantillas de correo guardadas correctamente.');}
+ catch(e){alert(e.message)}
+};
 function applyTexts(){
  const setText=(el,value)=>{if(el)el.textContent=value??'';};
  setText($('publicTitle'),val('editTitle'));
@@ -277,14 +281,14 @@ function applyTexts(){
  if(scheduleNote)scheduleNote.textContent=val('editSchedule');
  setText($('submit'),val('editSubmit'));
 }
-async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:new Date(x.wedding_date).toLocaleDateString('es-ES'),venue:x.venue,ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate||21),originalVatRate:Number(x.budget_json?.vatRate||21),dbId:x.id}));renderRequests();}
+async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:new Date(x.wedding_date).toLocaleDateString('es-ES'),venue:x.venue,ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate??prices.vat??0),originalVatRate:Number(x.budget_json?.vatRate??prices.vat??0),dbId:x.id}));renderRequests();}
 async function openAdmin(){try{const me=await api('/api/auth/me');if(!me.authenticated){$('loginOverlay').hidden=false;return;}switchView('admin');await loadAdminRequests();await loadPersistentSettings();const gs=await api('/api/admin/google-status');$('googleStatus').textContent=gs.connected?'Google: conectado':'Google: pendiente de conexión';}catch(e){alert(e.message)}}
 $('publicNav').onclick=()=>switchView('public');$('adminNav').onclick=openAdmin;$('cancelLogin').onclick=()=>{$('loginOverlay').hidden=true};
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('loginStatus').textContent='Comprobando acceso…';try{await api('/api/auth/login',{method:'POST',body:JSON.stringify({email:val('loginEmail'),password:val('loginPassword')})});$('loginPassword').value='';$('loginOverlay').hidden=true;await openAdmin();}catch(err){$('loginStatus').textContent=err.message;}};
 $('logoutAdmin').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST',body:'{}'});switchView('public');}catch(e){alert(e.message)}};
 $('connectGoogle').onclick=()=>{window.location.href='/api/admin/google/connect'};
 
-document.querySelectorAll('[data-tab]').forEach(btn=>btn.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b===btn));['requests','texts','questions','prices','extrasAdmin'].forEach(t=>$('tab-'+t).hidden=t!==btn.dataset.tab)});
+document.querySelectorAll('[data-tab]').forEach(btn=>btn.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b===btn));['requests','texts','questions','prices','extrasAdmin','emails'].forEach(t=>$('tab-'+t).hidden=t!==btn.dataset.tab)});
 function renderRequests(){
  $('requestsBody').innerHTML='';
  requests.forEach(r=>{
@@ -357,7 +361,7 @@ function showRequestDetail(r){
 }
 function renderPublicExtras(){
  const host=$('publicExtras');if(!host)return;host.innerHTML='';
- extrasConfig.forEach((e,i)=>{const item=document.createElement('div');item.className='extra';item.innerHTML=`<input type="checkbox" id="ex${i+1}"><label for="ex${i+1}">${safeText(e.name)} · ${euro(Number(e.price)||0)}</label>`;host.appendChild(item)});
+ extrasConfig.forEach((e,i)=>{const item=document.createElement('div');item.className='extra';item.innerHTML=`<input type="checkbox" id="ex${i+1}"><label for="ex${i+1}">${safeText(e.name)}</label>`;host.appendChild(item)});
 }
 function renderExtrasAdmin(){
  $('extraEditors').innerHTML='';
@@ -367,9 +371,9 @@ function renderExtrasAdmin(){
  document.querySelectorAll('[data-remove-extra]').forEach(btn=>btn.onclick=()=>{extrasConfig.splice(Number(btn.dataset.removeExtra),1);renderExtrasAdmin()});
 }
 $('saveTexts').onclick=async()=>{try{await saveSetting('texts',readTextSettings());applyTexts();alert('Textos guardados. Se conservarán al volver a entrar.')}catch(e){alert(e.message)}};
-function loadPriceInputs(){Object.keys(defaultPrices).forEach(k=>{let id='p'+k[0].toUpperCase()+k.slice(1);if($(id))$(id).value=prices[k]})}
+function loadPriceInputs(){priceKeys.forEach(k=>{let id='p'+k[0].toUpperCase()+k.slice(1);if($(id))$(id).value=prices[k]??''})}
 $('savePrices').onclick=async()=>{try{prices=readPriceSettings();await saveSetting('prices',prices);calc();alert('Precios y fórmulas guardados permanentemente.')}catch(e){alert(e.message)}};
-$('resetPrices').onclick=async()=>{prices={...defaultPrices};loadPriceInputs();try{await saveSetting('prices',prices);calc()}catch(e){alert(e.message)}};
+$('resetPrices').onclick=async()=>{try{const result=await api('/api/admin/settings/prices/reset',{method:'POST',body:'{}'});prices={...result.prices};loadPriceInputs();alert('Se han restaurado los valores iniciales.')}catch(e){alert(e.message)}};
 $('addExtra').onclick=()=>{extrasConfig.push({name:'Nuevo extra',price:0});renderExtrasAdmin()};
 $('saveExtras').onclick=()=>{
  extrasConfig=extrasConfig.map((e,i)=>({name:val('extraName'+i)?.trim()||'Extra '+(i+1),price:Math.max(0,Number(val('extraPrice'+i))||0)}));
@@ -386,9 +390,8 @@ $('submit').onclick=async()=>{
  const interventionTime=act()==='barra'?bandTime:cocktailTime;
  const extrasNames=extrasConfig.filter((e,i)=>$('ex'+(i+1)).checked).map(e=>e.name);
  const formData={'Nombre / contacto':val('couple')+( $('organizer').checked?' · Organizador/a: '+val('organizerName'): ''),'Teléfono':val('phone'),'Fecha de boda':val('date'),'Hora de ceremonia':ceremony,'Hora de intervención':interventionTime,'Modalidad':act()==='both'?'Ambas':act()==='barra'?'Barra libre':'Cóctel','Lugar de celebración':$('venue').value,'Lugar de ceremonia':same?'Mismo lugar':val('ceremony'),'Invitados':val('guests'),'Tipo de espacio':val('space'),'Acceso':access(),'Disponibilidad del espacio':$('availability').selectedOptions[0]?.textContent||'—','Detalles logísticos':val('logisticsNotes')||'—','Edad predominante':(val('ageFrom')&&val('ageTo'))?(val('ageFrom')+' a '+val('ageTo')):'No indicado','Nacionalidad predominante':val('nationality')||'—','Extras seleccionados':extrasNames.join(', ')||'No se requieren','Observaciones':val('notes')||'—','Distancia desde Plaza de Castilla':result.km+' km'};
- const budget={band:result.band,sound:result.sound,travel:result.travel,log:result.log,diet:result.diet,hotel:result.hotel,extras:result.extrasTotal,discount:Math.max(0,result.band+result.sound+result.travel+result.diet+result.hotel+result.log+result.extrasTotal-result.base),base:result.base,vatRate:prices.vat,total:result.total,km:result.km};
  $('submit').disabled=true;$('status').textContent='Enviando solicitud…';
- try{const response=await api('/api/requests',{method:'POST',body:JSON.stringify({couple_name:val('couple'),organizer_name:$('organizer').checked?val('organizerName'):'',email:val('email'),phone:val('phone'),wedding_date:val('date'),ceremony_time:ceremony,intervention_time:interventionTime,venue:$('venue').value,ceremony_venue:same?'':val('ceremony'),guests:Number(val('guests')),performance:formData['Modalidad'],access_level:access(),space_type:val('space'),availability:$('availability').selectedOptions[0]?.textContent||'',distance_km:result.km,formData,budget})});$('status').textContent='¡Solicitud recibida! Hemos registrado vuestra petición. La fecha no queda reservada hasta que confirmemos personalmente su disponibilidad.';$('submit').textContent='Solicitud enviada';console.info('Solicitud registrada',response.id);}catch(e){$('status').textContent='No se ha podido enviar la solicitud: '+e.message;}finally{$('submit').disabled=false;}
+ try{const response=await api('/api/requests',{method:'POST',body:JSON.stringify({couple_name:val('couple'),organizer_name:$('organizer').checked?val('organizerName'):'',email:val('email'),phone:val('phone'),wedding_date:val('date'),ceremony_time:ceremony,intervention_time:interventionTime,venue:$('venue').value,ceremony_venue:same?'':val('ceremony'),guests:Number(val('guests')),performance:formData['Modalidad'],access_level:access(),space_type:val('space'),availability:$('availability').selectedOptions[0]?.textContent||'',distance_km:result.km,formData})});$('status').textContent='¡Solicitud recibida! Hemos registrado vuestra petición. La fecha no queda reservada hasta que confirmemos personalmente su disponibilidad.';$('submit').textContent='Solicitud enviada';console.info('Solicitud registrada',response.id);}catch(e){$('status').textContent='No se ha podido enviar la solicitud: '+e.message;}finally{$('submit').disabled=false;}
 };
 function applyQuestionSettings(){
  const setLabel=(selector,id)=>{const el=document.querySelector(selector);const value=$(id)?.value;if(el&&value!=null)el.textContent=value};
@@ -408,6 +411,6 @@ function applyQuestionSettings(){
 }
 $('saveQuestions').onclick=()=>{try{applyQuestionSettings();calc();saveSetting('questions',readQuestionSettings()).then(()=>alert('Preguntas y respuestas guardadas permanentemente.')).catch(e=>alert(e.message));}catch(e){alert('No se pudieron aplicar las preguntas: '+e.message);}};
 
-renderExtrasAdmin();renderPublicExtras();renderRequests();loadPriceInputs();calc();loadPublicConfig();
+renderExtrasAdmin();renderPublicExtras();renderRequests();calc();loadPublicConfig();
 </script>
 </body></html>
