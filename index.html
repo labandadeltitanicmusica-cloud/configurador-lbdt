@@ -18,7 +18,7 @@ main{max-width:1200px;margin:auto;padding:30px 19px 60px}.intro{margin-bottom:22
 .age-range{display:flex;align-items:center;gap:8px;min-width:0}
 .age-range input{display:block;width:120px!important;min-width:120px;max-width:120px;flex:0 0 120px;padding:10px 11px;text-align:left}
 .age-range span{display:inline-block;flex:0 0 auto;margin:0 1px;color:var(--gold2);font-weight:700}
-input,select,textarea{width:100%;border:1px solid #444a51;background:#121416;color:var(--text);border-radius:9px;padding:10px 11px;font:inherit;outline:none}input:focus,select:focus,textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px #d8aa5520}input::placeholder,textarea::placeholder{color:#777e84}textarea{min-height:72px;resize:vertical}.hint{font-size:11px;color:var(--muted);margin-top:5px}.checkline{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;margin:0 0 6px}.checkline input{width:auto;accent-color:var(--gold)}
+input,select,textarea{width:100%;border:1px solid #444a51;background:#121416;color:var(--text);border-radius:9px;padding:10px 11px;font:inherit;outline:none}input:focus,select:focus,textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px #d8aa5520}input::placeholder,textarea::placeholder{color:#777e84}input[type="date"]{color-scheme:dark}input[type="date"]::-webkit-calendar-picker-indicator{filter:invert(1);opacity:1;cursor:pointer}textarea{min-height:72px;resize:vertical}.hint{font-size:11px;color:var(--muted);margin-top:5px}.checkline{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;margin:0 0 6px}.checkline input{width:auto;accent-color:var(--gold)}
 .choicegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.choice{border:1px solid #454b52;border-radius:10px;padding:9px;background:#141618;cursor:pointer}.choice:has(input:checked){border-color:var(--gold);background:#342b1e}.choice input{width:auto;accent-color:var(--gold)}.choice b{display:block;font-size:12px}.choice small{display:block;color:var(--muted);font-size:10px;line-height:1.35;margin-top:3px}
 .notice{background:#2b261d;border:1px solid #66522f;border-radius:10px;padding:10px 12px;color:#e7d8b8;font-size:12px;margin-top:9px}.notice strong{color:var(--gold2)}
 .autocomplete{position:relative}.suggestions{position:absolute;z-index:5;top:100%;left:0;right:0;background:#252a2e;border:1px solid #535a62;border-radius:9px;margin-top:4px;overflow:hidden;box-shadow:0 12px 22px #0008}.suggestions button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #3b4147;color:var(--text);padding:10px 12px;cursor:pointer}.suggestions button:hover{background:#363d43}.suggestions small{display:block;color:var(--muted)}
@@ -212,6 +212,7 @@ const emailTemplateDefs=[
 let extrasConfig=[{name:'Extra 1',price:0},{name:'Extra 2',price:0},{name:'Extra 3',price:0},{name:'Extra 4',price:0}];
 let guestLimitExceeded=false;
 let requests=[];
+let openRequestId=null;
 requests.forEach(r=>{if(r.budgetLines&&!r.originalBudgetLines)r.originalBudgetLines={...r.budgetLines};if(r.originalVatRate==null)r.originalVatRate=r.vatRate??prices.vat;});
 let selected=null, requestId=1;
 let venueSearchTimer=null,venueSearchAbort=null;
@@ -280,7 +281,7 @@ function applyTexts(){
  if(scheduleNote)scheduleNote.textContent=val('editSchedule');
  setText($('submit'),val('editSubmit'));
 }
-async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:new Date(x.wedding_date).toLocaleDateString('es-ES'),venue:x.venue,province:x.province||'Provincia por confirmar',distanceKm:Number(x.distance_km??x.budget_json?.km??0),ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate??prices.vat??0),originalVatRate:Number(x.budget_json?.vatRate??prices.vat??0),latestBudgetDocument:x.latest_budget_document||null,latestBudgetVersion:Number(x.latest_budget_document?.version_no||0),budgetMatchesPdf:!!x.budget_matches_latest_pdf,dbId:x.id}));renderRequests();}
+async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:formatAdminDate(x.wedding_date),venue:x.venue,province:x.province||'Provincia por confirmar',distanceKm:Number(x.distance_km??x.budget_json?.km??0),ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate??prices.vat??0),originalVatRate:Number(x.budget_json?.vatRate??prices.vat??0),latestBudgetDocument:x.latest_budget_document||null,latestBudgetVersion:Number(x.latest_budget_document?.version_no||0),budgetMatchesPdf:!!x.budget_matches_latest_pdf,dbId:x.id}));renderRequests();}
 async function openAdmin(){try{const me=await api('/api/auth/me');if(!me.authenticated){$('loginOverlay').hidden=false;return;}switchView('admin');await loadAdminRequests();await loadPersistentSettings();const gs=await api('/api/admin/google-status');$('googleStatus').textContent=gs.connected?'Google: conectado':'Google: pendiente de conexión';}catch(e){alert(e.message)}}
 $('publicNav').onclick=()=>switchView('public');$('adminNav').onclick=openAdmin;$('cancelLogin').onclick=()=>{$('loginOverlay').hidden=true};
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('loginStatus').textContent='Comprobando acceso…';try{await api('/api/auth/login',{method:'POST',body:JSON.stringify({email:val('loginEmail'),password:val('loginPassword')})});$('loginPassword').value='';$('loginOverlay').hidden=true;await openAdmin();}catch(err){$('loginStatus').textContent=err.message;}};
@@ -293,13 +294,32 @@ function renderRequests(){
  requests.forEach(r=>{
   let tr=document.createElement('tr');
   const statuses=['Pendiente','En revisión','En preparación','PDF generado','Presupuesto enviado','Presupuesto aceptado','Presupuesto rechazado','Enviado','Aceptado','Rechazado','Reservado'];
-  tr.innerHTML=`<td>${r.received}</td><td>${safeText(r.name)}<br><span class="hint">${safeText(r.email)}</span></td><td>${safeText(r.date)}</td><td>${safeText(r.venue||'—')}</td><td>${safeText(r.performance||r.detail?.split(' · ')[0]||'—')}</td><td>${safeText(r.interventionTime||'—')}</td><td><select data-status="${r.id}">${statuses.map(s=>`<option value="${safeText(s)}" ${r.status===s?'selected':''}>${safeText(s)}</option>`).join('')}</select></td><td><button class="secondary" data-detail="${r.id}">Ver</button></td>`;
+  tr.innerHTML=`<td>${r.received}</td><td>${safeText(r.name)}<br><span class="hint">${safeText(r.email)}</span></td><td>${safeText(r.date)}</td><td>${safeText(r.venue||'—')}</td><td>${safeText(r.performance||r.detail?.split(' · ')[0]||'—')}</td><td>${safeText(r.interventionTime||'—')}</td><td><select data-status="${r.id}">${statuses.map(s=>`<option value="${safeText(s)}" ${r.status===s?'selected':''}>${safeText(s)}</option>`).join('')}</select></td><td><button class="secondary" data-detail="${r.id}">${openRequestId===r.id?'Ocultar':'Ver'}</button></td>`;
   $('requestsBody').appendChild(tr)
  });
  document.querySelectorAll('[data-status]').forEach(s=>s.onchange=async()=>{let r=requests.find(x=>x.id==s.dataset.status);r.status=s.value;try{await api('/api/admin/requests/'+(r.dbId||r.id)+'/status',{method:'PUT',body:JSON.stringify({status:r.status})});}catch(e){alert(e.message);}});
- document.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>showRequestDetail(requests.find(x=>x.id==b.dataset.detail)));
+ document.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>{
+  const id=Number(b.dataset.detail);
+  if(openRequestId===id&&!$('requestDetail').hidden){
+   $('requestDetail').hidden=true;$('requestDetail').innerHTML='';openRequestId=null;renderRequests();return;
+  }
+  const r=requests.find(x=>x.id==id);if(!r)return;
+  openRequestId=id;showRequestDetail(r);renderRequests();
+ });
 }
 function safeText(v){return String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function formatAdminDate(value){
+ const raw=String(value??'').trim();
+ const iso=raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+ if(iso)return iso[3]+'-'+iso[2]+'-'+iso[1];
+ const d=new Date(raw);
+ if(Number.isNaN(d.getTime()))return value??'—';
+ return String(d.getDate()).padStart(2,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+d.getFullYear();
+}
+function formatRequestFieldValue(key,value){
+ if(/fecha/i.test(String(key)) && /^\d{4}-\d{2}-\d{2}/.test(String(value??'')))return formatAdminDate(value);
+ return value;
+}
 function emailVariablesForRequest(r){
  return {nombre_pareja:r.name||'',fecha_boda:r.date||'',lugar:r.venue||'',provincia:r.province||'Provincia por confirmar',email:r.email||'',telefono:r.phone||'',invitados:r.guests??'',modalidad:r.performance||r.detail||'',id_solicitud:r.dbId||r.id||''};
 }
@@ -312,7 +332,7 @@ function showRequestDetail(r){
  if(r.vatRate==null)r.vatRate=prices.vat;
  const labels={band:'Banda de versiones',sound:'Equipos de sonido e iluminación',travel:'Desplazamiento',log:'Logística',diet:'Dietas',hotel:'Alojamiento',extras:'Extras',discount:'Descuento'};
  const form=r.formData||{};
- const fields=Object.entries(form).filter(([k])=>k!=='Distancia desde Plaza de Castilla').map(([k,v])=>`<p><b>${safeText(k)}:</b> ${safeText(v)}</p>`).join('');
+ const fields=Object.entries(form).filter(([k])=>k!=='Distancia desde Plaza de Castilla').map(([k,v])=>`<p><b>${safeText(k)}:</b> ${safeText(formatRequestFieldValue(k,v))}</p>`).join('');
  const schedule=r.schedule||(()=>{const ceremony=form['Hora de ceremonia']||r.ceremonyTime||'';const same=(form['Lugar de ceremonia']||'Mismo lugar')==='Mismo lugar';const cocktail=ceremony?addMinutes(ceremony,same?60:90):'—';const banquet=cocktail!=='—'?addMinutes(cocktail,90):'—';const band=banquet!=='—'?addMinutes(banquet,150):'—';return {'Llegada de invitados':ceremony?addMinutes(ceremony,-30):'—','Ceremonia':ceremony||'—','Cóctel':cocktail,'Banquete':banquet,'Barra libre - Banda':band,'Barra libre - DJ':band!=='—'?addMinutes(band,120):'—'}})();
  $('requestDetail').hidden=false;
  $('requestDetail').innerHTML=`<h3>Solicitud #${r.id} · ${safeText(r.name)}</h3>
