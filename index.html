@@ -351,7 +351,9 @@ function showRequestDetail(r){
   <label for="budgetEmailBody" style="margin-top:10px">Mensaje</label><textarea id="budgetEmailBody" rows="9" style="min-height:180px">${safeText(fillEmailTemplate((emailTemplates.budget_to_couple||{}).body||'Hola {{nombre_pareja}},\\n\\nOs adjuntamos nuestra propuesta para vuestra celebración.\\n\\nLa fecha no queda reservada hasta confirmar personalmente la disponibilidad y completar el proceso de reserva.\\n\\nUn saludo,\\nLa Banda del Titanic',emailVariablesForRequest(r)))}</textarea>
   <div class="detail-actions"><button class="primary" id="sendBudgetEmail" ${r.budgetMatchesPdf?'':'disabled'}>Enviar presupuesto aprobado con PDF</button><span class="hint" id="budgetMailStatus"></span></div>
  </div>
- <p class="hint">El presupuesto solo se enviará cuando exista un PDF generado con las mismas cifras que están guardadas. Si modificas algún importe, tendrás que generar una nueva versión.</p>`;
+ <p class="hint">El presupuesto solo se enviará cuando exista un PDF generado con las mismas cifras que están guardadas. Si modificas algún importe, tendrás que generar una nueva versión.</p>
+ <div class="admin-card" style="margin-top:14px"><h4>Historial de la solicitud</h4><div id="requestHistory" class="hint">Cargando actividad…</div></div>
+ <div class="admin-card" style="margin-top:12px"><h4>Correos enviados</h4><div id="requestEmails" class="hint">Cargando comunicaciones…</div></div>`;
  const update=()=>{
   const vals={};Object.keys(labels).forEach(k=>vals[k]=Number($('editLine_'+k).value)||0);
   const base=Math.max(0,vals.band+vals.sound+vals.travel+vals.log+vals.diet+vals.hotel+vals.extras-vals.discount);
@@ -405,6 +407,24 @@ $('sendBudgetEmail').onclick=async()=>{
  }
 };
 
+ loadRequestHistory(r);
+ loadRequestEmails(r);
+}
+async function loadRequestHistory(r){
+ const host=$('requestHistory');if(!host)return;
+ try{
+  const events=await api('/api/admin/requests/'+(r.dbId||r.id)+'/history');
+  if(!events.length){host.textContent='Todavía no hay actividad registrada.';return;}
+  host.innerHTML=events.map(ev=>'<div style="padding:8px 0;border-bottom:1px solid var(--line)"><b>'+safeText(ev.description)+'</b><div class="hint">'+safeText(new Date(ev.created_at).toLocaleString('es-ES'))+' · '+safeText(ev.actor_email||'Sistema')+'</div></div>').join('');
+ }catch(e){host.textContent='No se ha podido cargar el historial: '+e.message;}
+}
+async function loadRequestEmails(r){
+ const host=$('requestEmails');if(!host)return;
+ try{
+  const emails=await api('/api/admin/requests/'+(r.dbId||r.id)+'/communications');
+  if(!emails.length){host.textContent='Todavía no se han enviado correos desde el expediente.';return;}
+  host.innerHTML=emails.map(mail=>'<details style="padding:8px 0;border-bottom:1px solid var(--line)"><summary><b>'+safeText(mail.subject)+'</b> · '+safeText(mail.recipient)+' · '+safeText(mail.sent_at?new Date(mail.sent_at).toLocaleString('es-ES'):'Pendiente')+'</summary><p class="hint">Estado: '+safeText(mail.send_status)+'</p><pre style="white-space:pre-wrap;font:12px/1.5 inherit;color:var(--text)">'+safeText(mail.body)+'</pre></details>').join('');
+ }catch(e){host.textContent='No se ha podido cargar el registro de correos: '+e.message;}
 }
 function renderPublicExtras(){
  const host=$('publicExtras');if(!host)return;host.innerHTML='';
