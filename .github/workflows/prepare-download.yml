@@ -43,6 +43,16 @@ jobs:
           Path("/tmp/configurador.js").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/configurador.js
+      - name: Comprobar generación del PDF de propuesta
+        run: |
+          php -r '
+          require "inc/pdf.php";
+          $request = ["id" => 17, "couple_name" => "Laura y Marcos", "wedding_date" => "2027-09-18", "venue" => "Finca de prueba, Madrid, España", "performance" => "Cóctel", "intervention_time" => "18:30", "distance_km" => 42.5];
+          $budget = ["band" => 2000, "sound" => 600, "travel" => 51, "log" => 100, "diet" => 150, "hotel" => 0, "extras" => 0, "discount" => 0, "vatRate" => 21, "depositRate" => 20, "km" => 42.5];
+          $pdf = make_budget_pdf($request, $budget);
+          if (substr($pdf, 0, 8) !== "%PDF-1.4" || strpos($pdf, "%%EOF") === false || strpos($pdf, "ANTICIPO PARA LA RESERVA") === false) { fwrite(STDERR, "El PDF de prueba no es válido.\n"); exit(1); }
+          echo "PDF de propuesta generado correctamente.\n";
+          '
 
   package:
     needs: lint
@@ -110,4 +120,4 @@ jobs:
         with:
           name: actualizacion-fase-1-presupuestos
           path: actualizacion-fase-1-presupuestos.zip
-          retention-days: 7
+          retention-days: 14
