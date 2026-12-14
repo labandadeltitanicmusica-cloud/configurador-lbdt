@@ -24,21 +24,8 @@ function pdf_line_cmd(float $x1, float $y1, float $x2, float $y2, array $rgb=[0.
     return sprintf("q %.3f %.3f %.3f RG %.2f w %.2f %.2f m %.2f %.2f l S Q\n", $rgb[0], $rgb[1], $rgb[2], $width, $x1, $y1, $x2, $y2);
 }
 function pdf_text_right_cmd(float $rightX, float $y, int $size, string $text, string $font='F1', array $rgb=[0.12,0.13,0.14]): string {
-    // Ancho aproximado de los caracteres usados en importes Helvetica/Helvetica-Bold.
-    $widths = [
-        '0'=>556,'1'=>556,'2'=>556,'3'=>556,'4'=>556,'5'=>556,'6'=>556,'7'=>556,'8'=>556,'9'=>556,
-        ','=>278,'.'=>278,' '=>278,'€'=>556,'-'=>333
-    ];
-    $encoded = $text;
-    if (function_exists('iconv')) {
-        $converted = iconv('UTF-8', 'Windows-1252//TRANSLIT//IGNORE', $text);
-        if ($converted !== false) $encoded = $converted;
-    }
-    $units = 0;
-    $chars = preg_split('//u', $encoded, -1, PREG_SPLIT_NO_EMPTY);
-    if ($chars === false) $chars = str_split($encoded);
-    foreach ($chars as $char) $units += $widths[$char] ?? 556;
-    $textWidth = ($units / 1000) * $size;
+    // Usa las métricas de Helvetica (incluidas las mayúsculas de IMPORTE) para alinear por el borde real.
+    $textWidth = pdf_text_width_points($text, $size);
     return pdf_text_cmd($rightX - $textWidth, $y, $size, $text, $font, $rgb);
 }
 function pdf_wrapped_lines(string $text, int $maxChars=78): array {
@@ -228,8 +215,8 @@ function make_budget_pdf(array $request, array $budget): string {
     $cmd .= pdf_rect_cmd(0, 740, 595, 4, [0.85,0.66,0.31]);
     $cmd .= pdf_text_cmd(42, 803, 18, 'LA BANDA DEL TITANIC', 'F2', [0.96,0.95,0.91]);
     $cmd .= pdf_text_cmd(42, 782, 9, 'Banda de Versiones - Bodas & Eventos', 'F1', [0.83,0.81,0.76]);
-    $cmd .= pdf_text_cmd(42, 767, 8, 'hola@labandadeltitanic.com', 'F1', [0.83,0.81,0.76]);
-    $cmd .= pdf_text_cmd(405, 803, 11, 'PRESUPUESTO #'.$requestId, 'F2', [0.94,0.76,0.43]);
+    $cmd .= pdf_text_cmd(42, 758, 8, 'hola@labandadeltitanic.com', 'F1', [0.83,0.81,0.76]);
+    $cmd .= pdf_text_right_cmd(553, 813, 11, 'PRESUPUESTO #'.$requestId, 'F2', [0.94,0.76,0.43]);
 
     // Datos de la celebración.
     $detailY = 708;
@@ -326,25 +313,24 @@ function make_budget_pdf(array $request, array $budget): string {
 
     // Reserva: texto y anticipo desglosado en blanco.
     $reserveY = $y - 215;
-    $cmd .= pdf_rect_cmd(42, $reserveY, 511, 132, [0.12,0.13,0.14]);
-    $cmd .= pdf_rect_cmd(42, $reserveY+128, 511, 4, [0.85,0.66,0.31]);
-    $cmd .= pdf_text_cmd(57, $reserveY+109, 11, 'RESERVA', 'F2', [0.95,0.78,0.48]);
+    $cmd .= pdf_line_cmd(42, $reserveY+128, 553, $reserveY+128, [0.84,0.67,0.35], 1.1);
+    $cmd .= pdf_text_cmd(42, $reserveY+109, 9, 'RESERVA', 'F2', [0.42,0.36,0.27]);
     $reservationText = 'Para la reserva de la fecha será necesario realizar un anticipo del '.number_format($depositRate,0).' % tras la comprobación de la disponibilidad de la fecha por nuestra parte y emisión de la factura correspondiente.';
-    pdf_draw_justified_paragraph($cmd, 57, $reserveY+89, 8, $reservationText, 481, 'F1', [0.95,0.94,0.91], 10, false);
+    pdf_draw_justified_paragraph($cmd, 42, $reserveY+89, 8, $reservationText, 511, 'F1', [0.12,0.13,0.14], 10, false);
     $vatLabel = 'IVA ('.number_format($vatRate,0,',','.').'%)';
-    $cmd .= pdf_text_cmd(350, $reserveY+53, 8, 'Base', 'F1', [0.95,0.94,0.91]);
-    $cmd .= pdf_text_right_cmd(538, $reserveY+53, 8, pdf_money($depositBase), 'F1', [0.95,0.94,0.91]);
-    $cmd .= pdf_text_cmd(350, $reserveY+39, 8, $vatLabel, 'F1', [0.95,0.94,0.91]);
-    $cmd .= pdf_text_right_cmd(538, $reserveY+39, 8, pdf_money($depositVat), 'F1', [0.95,0.94,0.91]);
-    $cmd .= pdf_text_cmd(350, $reserveY+23, 9, 'Total', 'F2', [0.95,0.94,0.91]);
-    $cmd .= pdf_text_right_cmd(538, $reserveY+23, 9, pdf_money($depositTotal), 'F2', [0.95,0.94,0.91]);
+    $cmd .= pdf_text_cmd(365, $reserveY+53, 8, 'Base', 'F1', [0.12,0.13,0.14]);
+    $cmd .= pdf_text_right_cmd(553, $reserveY+53, 8, pdf_money($depositBase), 'F1', [0.12,0.13,0.14]);
+    $cmd .= pdf_text_cmd(365, $reserveY+39, 8, $vatLabel, 'F1', [0.12,0.13,0.14]);
+    $cmd .= pdf_text_right_cmd(553, $reserveY+39, 8, pdf_money($depositVat), 'F1', [0.12,0.13,0.14]);
+    $cmd .= pdf_text_cmd(365, $reserveY+23, 9, 'Total', 'F2', [0.12,0.13,0.14]);
+    $cmd .= pdf_text_right_cmd(553, $reserveY+23, 9, pdf_money($depositTotal), 'F2', [0.12,0.13,0.14]);
 
     // Condiciones de pago y reserva.
     $footerY = $reserveY - 25;
     $cmd .= pdf_text_cmd(42, $footerY, 8, 'El 80 % restante será abonado la semana previa a la fecha.', 'F1', [0.30,0.31,0.32]);
-    $footerY -= 15;
+    $footerY -= 14;
     $footerText = 'La fecha no quedará reservada hasta confirmar personalmente la disponibilidad, emitir la factura correspondiente y recibir el justificante del pago de la misma.';
-    $cmd .= pdf_justified_line_cmd(42, $footerY, 511, 7, $footerText, 'F1', [0.30,0.31,0.32]);
+    $footerY = pdf_draw_justified_paragraph($cmd, 42, $footerY, 8, $footerText, 511, 'F1', [0.30,0.31,0.32], 10, false);
     $cmd .= pdf_line_cmd(42, 38, 553, 38, [0.84,0.67,0.35], 0.8);
     $cmd .= pdf_text_cmd(42, 23, 7, 'La Banda del Titanic · Desarrollado por Guille Manzanares', 'F1', [0.43,0.44,0.45]);
 
