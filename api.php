@@ -71,6 +71,86 @@ function request_budget_hash(array $budget): string {
     return hash('sha256',json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
 }
 
+function correct_legacy_band_discount(array &$row): void {
+    if (!isset($row['budget_json'])) return;
+    $budget = db_json($row['budget_json']);
+    if (!is_array($budget) || !$budget) return;
+
+    $band = (float)($budget['band'] ?? 0);
+    $sound = (float)($budget['sound'] ?? 0);
+    $travel = (float)($budget['travel'] ?? 0);
+    $log = (float)($budget['log'] ?? 0);
+    $diet = (float)($budget['diet'] ?? 0);
+    $hotel = (float)($budget['hotel'] ?? 0);
+    $extras = (float)($budget['extras'] ?? 0);
+    $preDiscount = $band + $sound + $travel + $log + $diet + $hotel + $extras;
+
+    $prices = array_merge(default_budget_prices(), db_setting('ui_prices', []) ?: []);
+    $discountRate = (float)($prices['discount'] ?? 10);
+    if ($discountRate <= 0 || $band <= 0) return;
+
+    $weddingDate = (string)($row['wedding_date'] ?? '');
+    try {
+        $wedding = new DateTimeImmutable($weddingDate.' 12:00:00', new DateTimeZone('Europe/Madrid'));
+    } catch (Throwable $e) {
+        return;
+    }
+    $limit = (new DateTimeImmutable('now', new DateTimeZone('Europe/Madrid')))->modify('+6 months');
+    $correctDiscount = $wedding > $limit ? $band * $discountRate / 100 : 0.0;
+    $legacyDiscount = $preDiscount * $discountRate / 100;
+    $storedDiscount = (float)($budget['discount'] ?? 0);
+
+    // Solo corregimos el importe que coincide con la antigua fórmula global
+    // y cuya base guardada demuestra que no se ha editado después a mano.
+    if (abs($storedDiscount - $legacyDiscount) > 0.02) return;
+    if (abs($storedDiscount - $correctDiscount) <= 0.02) return;
+    $legacyBase = max(0, $preDiscount - $legacyDiscount);
+    if (isset($budget['base']) && abs((float)$budget['base'] - $legacyBase) > 0.05) return;
+
+    $newBase = max(0, $preDiscount - $correctDiscount);
+    $vatRate = (float)($budget['vatRate'] ?? $prices['vat'] ?? 21);
+    $vat = $newBase * $vatRate / 100;
+    $total = $newBase + $vat;
+    $depositRate = (float)($budget['depositRate'] ?? $prices['deposit'] ?? 20);
+    $depositBase = $newBase * $depositRate / 100;
+    $depositVat = $depositBase * $vatRate / 100;
+
+    $budget['discount'] = $correctDiscount;
+    $budget['base'] = $newBase;
+    $budget['vat'] = $vat;
+    $budget['total'] = $total;
+    $budget['depositRate'] = $depositRate;
+    $budget['depositBase'] = $depositBase;
+    $budget['depositVat'] = $depositVat;
+    $budget['deposit'] = $depositBase + $depositVat;
+
+    $encoded = json_encode($budget, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+    $q = db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');
+    $q->execute([$encoded, (int)$row['id']]);
+    $row['budget_json'] = $budget;
+    request_event(
+        (int)$row['id'],
+        'legacy_discount_corrected',
+        'Descuento antiguo corregido: ahora se aplica solo sobre Banda de Versiones.',
+        ['previous_discount'=>$storedDiscount,'correct_discount'=>$correctDiscount]
+    );
+}
+function lbdt_budget_pdf_filename(array $request): string {
+    $couple = trim((string)($request['couple_name'] ?? 'Pareja'));
+    $date = (string)($request['wedding_date'] ?? '');
+    try {
+        $date = (new DateTimeImmutable($date))->format('d-m-Y');
+    } catch (Throwable $e) {
+        $date = 'fecha';
+    }
+    $raw = 'Presupuesto para '.$couple.' - '.$date;
+    $ascii = function_exists('iconv') ? iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $raw) : $raw;
+    if ($ascii === false) $ascii = $raw;
+    $safe = preg_replace('/[^A-Za-z0-9._ -]+/', '', $ascii);
+    $safe = trim(preg_replace('/\s+/', ' ', (string)$safe), " .-_");
+    return ($safe !== '' ? $safe : 'Presupuesto').'.pdf';
+}
+
 $path=trim((string)($_GET['path']??''),'/');$method=$_SERVER['REQUEST_METHOD']??'GET';$b=body_json();
 try {
     if(in_array($method,['POST','PUT','PATCH','DELETE'],true))same_origin();
@@ -100,6 +180,7 @@ try {
         $rows=db()->query('SELECT * FROM requests ORDER BY received_at DESC LIMIT 500')->fetchAll();
         $latest=db()->prepare("SELECT id,version_no,drive_file_id,content_hash,file_hash,created_at FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");
         foreach($rows as &$r){
+            correct_legacy_band_discount($r);
             $r['form_json']=db_json($r['form_json']);$r['budget_json']=db_json($r['budget_json']);
             $latest->execute([(int)$r['id']]);$doc=$latest->fetch()?:null;
             $r['latest_budget_document']=$doc;
@@ -178,7 +259,7 @@ try {
         $budget=db_json($row['budget_json']);$contentJson=json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
         $contentHash=hash('sha256',$contentJson);$pdf=make_budget_pdf($row,$budget);$fileHash=hash('sha256',$pdf);
         $q=db()->prepare("SELECT COALESCE(MAX(version_no),0)+1 AS next_version FROM request_documents WHERE request_id=? AND document_type='budget'");
-        $q->execute([$id]);$version=(int)$q->fetchColumn();$filename='Presupuesto-'.$id.'-v'.$version.'.pdf';$driveId=null;
+        $q->execute([$id]);$version=(int)$q->fetchColumn();$filename=lbdt_budget_pdf_filename($row);$driveId=null;
         try{$folder=google_ensure_request_folder($row);if($folder)$driveId=google_upload_pdf($folder,$filename,$pdf);}
         catch(Throwable $e){error_log('PDF Drive upload request '.$id.': '.$e->getMessage());}
         $actor=(string)($_SESSION['admin']['email']??'');
@@ -197,7 +278,7 @@ try {
             $q=db()->prepare("SELECT content_json,filename FROM request_documents WHERE request_id=? AND document_type='budget' AND version_no=?");
             $q->execute([$id,$version]);$doc=$q->fetch();if(!$doc){http_response_code(404);exit;}
             $budget=db_json($doc['content_json']);$filename=$doc['filename'];
-        }else{$budget=db_json($r['budget_json']);$filename='Presupuesto-'.$id.'.pdf';}
+        }else{$budget=db_json($r['budget_json']);$filename=lbdt_budget_pdf_filename($r);}
         $pdf=make_budget_pdf($r,$budget);header('Content-Type: application/pdf');header('Content-Length: '.strlen($pdf));
         $download=($_GET['download']??'')==='1';header('Content-Disposition: '.($download?'attachment':'inline').'; filename="'.str_replace('"','',$filename).'"');
         echo $pdf;exit;
