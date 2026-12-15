@@ -100,5 +100,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: actualizacion-extras-y-precios
-          path: actualizacion-precios-extras.zip
+          path: actualizacion-extras-y-precios.zip
           retention-days: 14
