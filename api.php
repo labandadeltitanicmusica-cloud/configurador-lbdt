@@ -58,10 +58,32 @@ function finish_request(array $b): array {
 }
 
 
-function request_event(int $requestId, string $type, string $description, array $metadata=[]): void {
-    $actor=(string)($_SESSION['admin']['email']??'Sistema');
+function request_event(int $requestId, string $type, string $description, array $metadata=[], ?string $actorOverride=null): void {
+    $actor=$actorOverride ?? (string)($_SESSION['admin']['email']??'Sistema');
     $q=db()->prepare('INSERT INTO request_events(request_id,event_type,description,metadata_json,actor_email) VALUES(?,?,?,?,?)');
     $q->execute([$requestId,$type,clean_s($description,500),json_encode($metadata,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$actor]);
+}
+
+function lbdt_set_request_status(int $requestId, string $status, string $eventType='', string $description='', array $metadata=[], string $actor='admin'): void {
+    $q=db()->prepare('UPDATE requests SET status=?,last_action_by=?,last_action_at=UTC_TIMESTAMP() WHERE id=?');
+    $q->execute([$status,$actor,$requestId]);
+    if($eventType!=='' && $description!=='') request_event($requestId,$eventType,$description,$metadata,$actor==='system'?'Sistema':null);
+}
+
+function lbdt_process_quote_deadlines(): void {
+    // Solo caduca presupuestos enviados que siguen esperando respuesta.
+    $q=db()->query("SELECT id,quote_sent_at,quote_expires_at,quote_followup_at FROM requests WHERE status='Presupuesto enviado' AND quote_expires_at IS NOT NULL AND quote_expires_at<=UTC_TIMESTAMP()");
+    $expired=$q->fetchAll();
+    foreach($expired as $row){
+        $id=(int)$row['id'];
+        $u=db()->prepare("UPDATE requests SET status='Presupuesto caducado',last_action_by='system',last_action_at=UTC_TIMESTAMP() WHERE id=? AND status='Presupuesto enviado' AND quote_expires_at<=UTC_TIMESTAMP()");
+        $u->execute([$id]);
+        if($u->rowCount()>0){
+            request_event($id,'budget_expired','El presupuesto ha caducado al cumplirse 30 días desde su envío.',['quote_sent_at'=>$row['quote_sent_at'],'quote_expires_at'=>$row['quote_expires_at']],'Sistema');
+            $r=get_request_row($id);
+            if($r){try{google_sync_request_workflow($r);}catch(Throwable $e){error_log('Sheets quote expiry sync request '.$id.': '.$e->getMessage());}}
+        }
+    }
 }
 function get_request_row(int $id): ?array {
     $q=db()->prepare('SELECT * FROM requests WHERE id=?');$q->execute([$id]);$row=$q->fetch();
@@ -183,7 +205,9 @@ try {
 
     if(str_starts_with($path,'admin/'))admin_required();
     if($path==='admin/requests'&&$method==='GET'){
+        lbdt_process_quote_deadlines();
         $rows=db()->query('SELECT * FROM requests ORDER BY received_at DESC LIMIT 500')->fetchAll();
+        $nowUtc=new DateTimeImmutable('now',new DateTimeZone('UTC'));
         $latest=db()->prepare("SELECT id,version_no,drive_file_id,content_hash,file_hash,created_at FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");
         foreach($rows as &$r){
             correct_legacy_band_discount($r);
@@ -192,6 +216,8 @@ try {
             $r['latest_budget_document']=$doc;
             $r['budget_matches_latest_pdf']=$doc ? hash_equals((string)$doc['content_hash'],request_budget_hash($r['budget_json'])) : false;
             $r['province']=lbdt_province_from_venue((string)$r['venue']);
+            $followupAt=!empty($r['quote_followup_at'])?new DateTimeImmutable((string)$r['quote_followup_at'],new DateTimeZone('UTC')):null;
+            $r['quote_followup_due']=($r['status']==='Presupuesto caducado' && $followupAt instanceof DateTimeImmutable && $nowUtc >= $followupAt);
         }
         out($rows);
     }
@@ -205,7 +231,14 @@ try {
         db_put_setting('mail_templates',$templates);out(['ok'=>true,'templates'=>$templates]);
     }
     if(preg_match('#^admin/settings/(texts|questions|prices|extras)$#',$path,$m)&&$method==='PUT'){$v=$b['value']??null;if(!is_array($v))out(['error'=>'Configuración no válida'],400);db_put_setting('ui_'.$m[1],$v);out(['ok'=>true]);}
-    if(preg_match('#^admin/requests/(\d+)/status$#',$path,$m)&&$method==='PUT'){$status=clean_s($b['status']??'',40);if(!in_array($status,['Pendiente','En revisión','En preparación','PDF generado','Presupuesto enviado','Presupuesto aceptado','Presupuesto rechazado','Enviado','Aceptado','Rechazado','Reservado'],true))out(['error'=>'Estado no válido'],400);$q=db()->prepare('UPDATE requests SET status=? WHERE id=?');$q->execute([$status,(int)$m[1]]);out(['ok'=>true]);}
+    if(preg_match('#^admin/requests/(\d+)/status$#',$path,$m)&&$method==='PUT'){
+        $status=clean_s($b['status']??'',60);
+        $allowed=['Solicitud recibida','Presupuesto preparado','Fecha no disponible','Presupuesto enviado','Presupuesto caducado','Presupuesto rechazado','Presupuesto aceptado','Disponibilidad confirmada','Fecha no disponible tras aceptación','Datos de facturación recibidos','Factura de reserva enviada','Justificante recibido','Justificante pendiente de corrección','Reserva cobrada','Pendiente','En revisión','En preparación','PDF generado','Enviado','Aceptado','Rechazado','Reservado'];
+        if(!in_array($status,$allowed,true))out(['error'=>'Estado no válido'],400);
+        $id=(int)$m[1];lbdt_set_request_status($id,$status,'status_changed','Estado actualizado manualmente por administración.',['status'=>$status],'admin');
+        $row=get_request_row($id);if($row){try{google_sync_request_workflow($row);}catch(Throwable $e){error_log('Sheets status sync request '.$id.': '.$e->getMessage());}}
+        out(['ok'=>true,'status'=>$status]);
+    }
     if(preg_match('#^admin/requests/(\d+)/communications$#',$path,$m)&&$method==='GET'){
         $q=db()->prepare('SELECT id,template_key,recipient,subject,body,send_status,drive_file_id,sent_at,created_at FROM request_emails WHERE request_id=? ORDER BY created_at ASC,id ASC');
         $q->execute([(int)$m[1]]);out($q->fetchAll());
@@ -247,8 +280,8 @@ try {
         $actor=(string)($_SESSION['admin']['email']??'');
         $ins=db()->prepare("INSERT INTO request_emails(request_id,template_key,recipient,subject,body,attachment_document_id,drive_file_id,send_status,actor_email,sent_at) VALUES(?,'budget_to_couple',?,?,?,?,?,'sent',?,NOW())");
         $ins->execute([$id,$row['email'],$subject,$body,(int)$doc['id'],$driveMailId,$actor]);
-        $u=db()->prepare("UPDATE requests SET status='Presupuesto enviado' WHERE id=?");$u->execute([$id]);
-        request_event($id,'budget_email_sent','Presupuesto enviado a la pareja con PDF adjunto.',['document_version'=>(int)$doc['version_no'],'email_id'=>(int)db()->lastInsertId()]);
+        $u=db()->prepare("UPDATE requests SET status='Presupuesto enviado',quote_sent_at=UTC_TIMESTAMP(),quote_expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 DAY),quote_followup_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 90 DAY),last_action_by='admin',last_action_at=UTC_TIMESTAMP() WHERE id=?");$u->execute([$id]);
+        request_event($id,'budget_email_sent','Presupuesto enviado a la pareja con PDF adjunto.',['document_version'=>(int)$doc['version_no'],'email_id'=>(int)db()->lastInsertId(),'valid_days'=>30,'followup_days'=>90]);
         $row=get_request_row($id);if($row){try{google_sync_request_workflow($row);}catch(Throwable $e){error_log('Sheets email status update: '.$e->getMessage());}}
         out(['ok'=>true,'sent'=>true,'status'=>'Presupuesto enviado','driveEmailSaved'=>(bool)$driveMailId]);
     }
@@ -256,8 +289,13 @@ try {
         $budget=$b['budget']??null;if(!is_array($budget))out(['error'=>'Presupuesto no válido'],400);
         $id=(int)$m[1];$q=db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');
         $q->execute([json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$id]);
-        request_event($id,'budget_updated','Presupuesto interno guardado o modificado.');
-        $row=get_request_row($id);if($row){try{google_sync_request_workflow($row);}catch(Throwable $e){error_log('Sheets budget update: '.$e->getMessage());}}
+        $row=get_request_row($id);
+        if($row && in_array((string)$row['status'],['Pendiente','Solicitud recibida','En revisión','En preparación','PDF generado','Presupuesto preparado'],true)){
+            lbdt_set_request_status($id,'Presupuesto preparado','budget_updated','Presupuesto interno guardado o modificado.',['status'=>'Presupuesto preparado'],'admin');
+            $row=get_request_row($id);
+        } else {
+            request_event($id,'budget_updated','Presupuesto interno guardado o modificado.');
+        }if($row){try{google_sync_request_workflow($row);}catch(Throwable $e){error_log('Sheets budget update: '.$e->getMessage());}}
         out(['ok'=>true]);
     }
     if(preg_match('#^admin/requests/(\d+)/generate-pdf$#',$path,$m)&&$method==='POST'){
@@ -272,8 +310,12 @@ try {
         $ins=db()->prepare("INSERT INTO request_documents(request_id,document_type,version_no,filename,drive_file_id,content_json,content_hash,file_hash,created_by) VALUES(?,'budget',?,?,?,?,?,?,?)");
         $ins->execute([$id,$version,$filename,$driveId,$contentJson,$contentHash,$fileHash,$actor]);
         $documentId=(int)db()->lastInsertId();
-        $u=db()->prepare("UPDATE requests SET status='PDF generado' WHERE id=?");$u->execute([$id]);
-        request_event($id,'budget_pdf_generated','PDF de presupuesto generado · versión '.$version,['version'=>$version,'document_id'=>$documentId,'drive_file_id'=>$driveId]);
+        $rowBefore=get_request_row($id);
+        if($rowBefore && in_array((string)$rowBefore['status'],['Pendiente','Solicitud recibida','En revisión','En preparación','PDF generado','Presupuesto preparado'],true)){
+            lbdt_set_request_status($id,'Presupuesto preparado','budget_pdf_generated','PDF de presupuesto generado · versión '.$version,['version'=>$version,'document_id'=>$documentId,'drive_file_id'=>$driveId,'status'=>'Presupuesto preparado'],'admin');
+        } else {
+            request_event($id,'budget_pdf_generated','PDF de presupuesto generado · versión '.$version,['version'=>$version,'document_id'=>$documentId,'drive_file_id'=>$driveId]);
+        }
         $row=get_request_row($id);if($row){try{google_sync_request_workflow($row);}catch(Throwable $e){error_log('Sheets PDF status update: '.$e->getMessage());}}
         out(['ok'=>true,'version'=>$version,'documentId'=>$documentId,'filename'=>$filename,'driveSaved'=>(bool)$driveId,'driveFileId'=>$driveId,'budgetHash'=>$contentHash]);
     }
