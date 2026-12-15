@@ -7,6 +7,18 @@ function default_email_templates(): array {
             'subject' => 'Música. {{nombre_pareja}} - {{fecha_boda}}, {{provincia}}',
             'body' => "Ha llegado una nueva solicitud al configurador.\n\nSolicitud: #{{id_solicitud}}\nPareja: {{nombre_pareja}}\nEmail: {{email}}\nTeléfono: {{telefono}}\nFecha de la boda: {{fecha_boda}}\nLugar: {{lugar}}\nModalidad: {{modalidad}}\nInvitados: {{invitados}}\n\nAccede al área personal para revisar los datos y preparar el presupuesto:\n{{enlace_area_personal}}\n\nLa fecha no está reservada. La disponibilidad debe confirmarse manualmente."
         ],
+        'request_received' => [
+            'subject' => 'Hemos recibido vuestra solicitud · La Banda del Titanic',
+            'body' => "Hola {{nombre_pareja}},\\n\\n¡Gracias por pensar en La Banda del Titanic para vuestra celebración! Hemos recibido correctamente vuestra solicitud para el {{fecha_boda}} en {{lugar}}.\\n\\nVamos a revisar los detalles y comprobar nuestra disponibilidad. Os responderemos personalmente. Este mensaje no es un presupuesto ni supone la reserva de la fecha.\\n\\nPodéis consultar el estado de vuestra solicitud desde este enlace privado:\\n{{enlace_portal}}\\n\\nUn saludo,\\nLa Banda del Titanic"
+        ],
+        'portal_quote_accepted_admin' => [
+            'subject' => 'Presupuesto aceptado · {{nombre_pareja}} · {{fecha_boda}}',
+            'body' => "La pareja ha aceptado el presupuesto.\\n\\nSolicitud: #{{id_solicitud}}\\nPareja: {{nombre_pareja}}\\nFecha: {{fecha_boda}}\\nLugar: {{lugar}}\\n\\nDebes volver a comprobar personalmente la disponibilidad antes de confirmar la fecha y solicitar los datos de facturación.\\n\\nÁrea personal: {{enlace_area_personal}}"
+        ],
+        'portal_quote_rejected_admin' => [
+            'subject' => 'Presupuesto rechazado · {{nombre_pareja}} · {{fecha_boda}}',
+            'body' => "La pareja ha rechazado el presupuesto.\\n\\nSolicitud: #{{id_solicitud}}\\nPareja: {{nombre_pareja}}\\nFecha: {{fecha_boda}}\\nLugar: {{lugar}}\\n\\nEl expediente queda marcado como rechazado.\\n\\nÁrea personal: {{enlace_area_personal}}"
+        ],
         'budget_to_couple' => [
             'subject' => 'Vuestra propuesta · La Banda del Titanic',
             'body' => "Hola {{nombre_pareja}},\n\nMuchas gracias por contar con La Banda del Titanic para vuestra celebración.\n\nOs adjuntamos la propuesta personalizada para vuestra boda. En el documento encontraréis el detalle de los servicios y las condiciones económicas.\n\nCuando la hayáis revisado, podéis comunicarnos vuestra conformidad mediante el enlace incluido en este correo. La fecha no quedará reservada hasta que confirmemos la disponibilidad y completemos el proceso de reserva.\n\n¡Muchas gracias!\nLa Banda del Titanic"
