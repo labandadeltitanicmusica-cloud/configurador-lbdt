@@ -8,6 +8,7 @@ ALTER TABLE requests
   ADD COLUMN quote_sent_at DATETIME NULL AFTER portal_token_created_at,
   ADD COLUMN quote_expires_at DATETIME NULL AFTER quote_sent_at,
   ADD COLUMN quote_followup_at DATETIME NULL AFTER quote_expires_at,
+  ADD COLUMN quote_followup_notified_at DATETIME NULL AFTER quote_followup_at,
   ADD COLUMN availability_initial TINYINT(1) NULL AFTER quote_followup_at,
   ADD COLUMN availability_checked_at DATETIME NULL AFTER availability_initial,
   ADD COLUMN availability_final TINYINT(1) NULL AFTER availability_checked_at,
