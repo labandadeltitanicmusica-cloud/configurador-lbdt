@@ -396,7 +396,9 @@ try {
         $save->execute([$id,$json]);
         lbdt_set_request_status($id,'Reserva cobrada','repertoire_selection_received','La pareja ha enviado o actualizado su selección de repertorio.',['selected_count'=>count($selected)],'couple');
         $updated=get_request_row($id)??$row;
-        $selectionRow=['request_id'=>$id,'selected'=>$selected,'notes'=>$notes,'submitted_at'=>gmdate('Y-m-d H:i:s'),'sheet_row'=>null];
+        $selectionQuery=db()->prepare('SELECT submitted_at,sheet_row FROM request_song_selections WHERE request_id=?');
+        $selectionQuery->execute([$id]);$selectionMeta=$selectionQuery->fetch()?:[];
+        $selectionRow=['request_id'=>$id,'selected'=>$selected,'notes'=>$notes,'submitted_at'=>$selectionMeta['submitted_at']??gmdate('Y-m-d H:i:s'),'sheet_row'=>$selectionMeta['sheet_row']??null];
         try{
             $folder=google_ensure_request_folder($updated);
             if($folder)google_upload_text($folder,'Seleccion-repertorio-'.gmdate('Ymd-His').'.json',json_encode($selectionData,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT),'application/json');
