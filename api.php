@@ -333,8 +333,13 @@ try {
         $u=db()->prepare("UPDATE requests SET billing_json=?,status='Datos de facturación recibidos',last_action_by='couple',last_action_at=UTC_TIMESTAMP() WHERE id=? AND status='Disponibilidad confirmada'");
         $u->execute([json_encode($billing,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$id]);
         if($u->rowCount()<1)out(['error'=>'Los datos ya se han recibido o la solicitud ha cambiado de estado. Actualizad la página.'],409);
-        request_event($id,'billing_details_received','La pareja ha enviado sus datos de facturación desde el espacio privado.',['billing'=>$billing],'Pareja');
         $updated=get_request_row($id)??$row;
+        $billingDriveId=null;
+        try{
+            $folder=google_ensure_request_folder($updated);
+            if($folder)$billingDriveId=google_upload_text($folder,'Datos-de-facturacion.txt',json_encode($billing,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT));
+        }catch(Throwable $e){error_log('Billing details Drive archive request '.$id.': '.$e->getMessage());}
+        request_event($id,'billing_details_received','La pareja ha enviado sus datos de facturación desde el espacio privado.',['billing'=>$billing,'drive_file_id'=>$billingDriveId],'Pareja');
         $mailSent=false;
         try{
             $templates=get_email_templates();$tpl=$templates['portal_billing_received_admin']??[];
@@ -369,7 +374,7 @@ try {
         $latest=db()->prepare("SELECT id,version_no,drive_file_id,content_hash,file_hash,created_at FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");
         foreach($rows as &$r){
             correct_legacy_band_discount($r);
-            $r['form_json']=db_json($r['form_json']);$r['budget_json']=db_json($r['budget_json']);
+            $r['form_json']=db_json($r['form_json']);$r['budget_json']=db_json($r['budget_json']);$r['billing_json']=db_json($r['billing_json']??null);
             $latest->execute([(int)$r['id']]);$doc=$latest->fetch()?:null;
             $r['latest_budget_document']=$doc;
             $r['budget_matches_latest_pdf']=$doc ? hash_equals((string)$doc['content_hash'],request_budget_hash($r['budget_json'])) : false;
