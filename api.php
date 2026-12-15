@@ -46,15 +46,40 @@ function finish_request(array $b): array {
     // El servidor vuelve a calcular kilómetros y presupuesto; no confía en el importe del navegador.
     $key=(string)cfg('google_maps_api_key','');if(!$key||str_starts_with($key,'PEGA_AQUI'))throw new RuntimeException('Falta configurar Google Maps para validar el desplazamiento.');
     $route=map_request('https://routes.googleapis.com/directions/v2:computeRoutes','POST',['origin'=>['address'=>'Plaza de Castilla, Madrid, España'],'destination'=>['address'=>clean_s($b['venue'],250)],'travelMode'=>'DRIVE','routingPreference'=>'TRAFFIC_UNAWARE','languageCode'=>'es','units'=>'METRIC']);$meters=$route['routes'][0]['distanceMeters']??null;if(!is_numeric($meters))throw new InvalidArgumentException('Google Maps no ha encontrado una ruta en coche para ese destino.');$km=round(((float)$meters)/10)/100;$budget=calculate_server_budget($b,$f,$km);$f['Detalle de extras']=$budget['extra_items']??[];$b['distance_km']=$km;
+    // El portal usa un token aleatorio de 256 bits; solo se guarda su hash.
+    $portalToken=bin2hex(random_bytes(32));$portalTokenHash=hash('sha256',$portalToken);
     // Guardar solicitud. La disponibilidad se confirma manualmente por la banda.
-    $sql='INSERT INTO requests(couple_name,organizer_name,email,phone,wedding_date,ceremony_time,intervention_time,venue,ceremony_venue,guests,performance,access_level,space_type,availability,distance_km,form_json,budget_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
-    $q=$pdo->prepare($sql);$q->execute([clean_s($b['couple_name'],255),clean_s($b['organizer_name']??'',255)?:null,clean_s($b['email'],255),clean_s($b['phone'],80),$b['wedding_date'],$b['ceremony_time'],clean_s($b['intervention_time']??'',5)?:null,clean_s($b['venue'],1000),clean_s($b['ceremony_venue']??'',1000)?:null,(int)$b['guests'],clean_s($b['performance'],40),clean_s($b['access_level'],40),clean_s($b['space_type'],120),clean_s($b['availability'],180),$km,json_encode($f,JSON_UNESCAPED_UNICODE),json_encode($budget,JSON_UNESCAPED_UNICODE)]);
+    $sql='INSERT INTO requests(couple_name,organizer_name,email,phone,wedding_date,ceremony_time,intervention_time,venue,ceremony_venue,guests,performance,access_level,space_type,availability,distance_km,form_json,budget_json,portal_token_hash,portal_token_created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP())';
+    $q=$pdo->prepare($sql);$q->execute([clean_s($b['couple_name'],255),clean_s($b['organizer_name']??'',255)?:null,clean_s($b['email'],255),clean_s($b['phone'],80),$b['wedding_date'],$b['ceremony_time'],clean_s($b['intervention_time']??'',5)?:null,clean_s($b['venue'],1000),clean_s($b['ceremony_venue']??'',1000)?:null,(int)$b['guests'],clean_s($b['performance'],40),clean_s($b['access_level'],40),clean_s($b['space_type'],120),clean_s($b['availability'],180),$km,json_encode($f,JSON_UNESCAPED_UNICODE),json_encode($budget,JSON_UNESCAPED_UNICODE),$portalTokenHash]);
     $id=(int)$pdo->lastInsertId();$q=$pdo->prepare('SELECT * FROM requests WHERE id=?');$q->execute([$id]);$row=$q->fetch();
     request_event($id,'request_received','Solicitud recibida desde el formulario público.');
     $driveFolder=null;$sheetRow=null;
     try{$sync=google_sync_request($row);$driveFolder=$sync['folder'];$sheetRow=$sync['sheet_row'];$u=$pdo->prepare('UPDATE requests SET drive_folder_id=?,sheet_row=? WHERE id=?');$u->execute([$driveFolder,$sheetRow,$id]);}catch(Throwable $e){error_log('Sincronización Google pendiente: '.$e->getMessage());}
     $emailSent=false;try{$emailSent=smtp_send_request($row);if($emailSent)request_event($id,'admin_notification_sent','Aviso de nueva solicitud enviado al administrador.');}catch(Throwable $e){error_log('Aviso de correo pendiente: '.$e->getMessage());}
-    return ['ok'=>true,'id'=>$id,'googleSynced'=>(bool)$driveFolder,'emailSent'=>$emailSent,'notice'=>'Solicitud registrada. La confirmación de disponibilidad se realizará manualmente.'];
+    $portalEmailSent=false;
+    try{
+        $rowForPortal=get_request_row($id)??$row;
+        $templates=get_email_templates();$tpl=$templates['request_received']??[];
+        $vars=[
+            'nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),
+            'lugar'=>$row['venue'],'provincia'=>lbdt_province_from_venue((string)$row['venue']),
+            'email'=>$row['email'],'telefono'=>$row['phone'],'invitados'=>$row['guests'],
+            'modalidad'=>$row['performance'],'id_solicitud'=>$id,
+            'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/',
+            'enlace_portal'=>rtrim((string)cfg('app_url',''),'/').'/?portal='.$portalToken
+        ];
+        $subject=render_email_template((string)($tpl['subject']??'Hemos recibido vuestra solicitud · La Banda del Titanic'),$vars);
+        $body=render_email_template((string)($tpl['body']??'Hola {{nombre_pareja}}, hemos recibido vuestra solicitud. Consultadla aquí: {{enlace_portal}}'),$vars);
+        $portalEmailSent=smtp_send_message((string)$row['email'],$subject,$body,(string)cfg('admin_email',cfg('mail_to','')));
+        if($portalEmailSent){
+            $driveMailId=lbdt_archive_portal_email($rowForPortal,'Correo-acuse-solicitud.txt',$subject,$body);
+            $emailId=lbdt_record_email($id,'request_received',(string)$row['email'],$subject,$body,$driveMailId,null,'Sistema');
+            request_event($id,'portal_access_email_sent','Acuse de recibo y enlace privado enviados a la pareja.',['email_id'=>$emailId,'drive_file_id'=>$driveMailId],'Sistema');
+        } else {
+            request_event($id,'portal_access_email_pending','No se pudo enviar automáticamente el enlace privado a la pareja; requiere reenvío manual.',['recipient'=>$row['email']],'Sistema');
+        }
+    }catch(Throwable $e){error_log('Acuse y enlace privado pendientes para solicitud '.$id.': '.$e->getMessage());request_event($id,'portal_access_email_pending','No se pudo completar el envío del enlace privado a la pareja.',['reason'=>$e->getMessage()],'Sistema');}
+    return ['ok'=>true,'id'=>$id,'googleSynced'=>(bool)$driveFolder,'emailSent'=>$emailSent,'portalEmailSent'=>$portalEmailSent,'notice'=>'Solicitud registrada. La confirmación de disponibilidad se realizará manualmente.'];
 }
 
 
@@ -88,6 +113,38 @@ function lbdt_process_quote_deadlines(): void {
 function get_request_row(int $id): ?array {
     $q=db()->prepare('SELECT * FROM requests WHERE id=?');$q->execute([$id]);$row=$q->fetch();
     return $row ?: null;
+}
+function lbdt_find_request_by_portal_token(string $token): ?array {
+    $token=strtolower(trim($token));
+    if(!preg_match('/^[a-f0-9]{64}$/',$token))return null;
+    $hash=hash('sha256',$token);
+    $q=db()->prepare('SELECT * FROM requests WHERE portal_token_hash=? LIMIT 1');$q->execute([$hash]);$row=$q->fetch();
+    return $row ?: null;
+}
+function lbdt_expire_portal_quote_if_needed(array &$row): bool {
+    if(($row['status']??'')!=='Presupuesto enviado' || empty($row['quote_expires_at']))return false;
+    $id=(int)$row['id'];
+    $q=db()->prepare("UPDATE requests SET status='Presupuesto caducado',last_action_by='system',last_action_at=UTC_TIMESTAMP() WHERE id=? AND status='Presupuesto enviado' AND quote_expires_at<=UTC_TIMESTAMP()");
+    $q->execute([$id]);
+    if($q->rowCount()>0){
+        request_event($id,'budget_expired','El presupuesto ha caducado al cumplirse 30 días desde su envío.',['quote_sent_at'=>$row['quote_sent_at']??null,'quote_expires_at'=>$row['quote_expires_at']],'Sistema');
+        $row=get_request_row($id)??$row;
+        try{google_sync_request_workflow($row);}catch(Throwable $e){error_log('Sheets portal expiry sync request '.$id.': '.$e->getMessage());}
+        return true;
+    }
+    return false;
+}
+function lbdt_archive_portal_email(array $row,string $filename,string $subject,string $body): ?string {
+    try{
+        $folder=google_ensure_request_folder($row);
+        if($folder)return google_upload_text($folder,$filename,"Para: ".$row['email']."\\nAsunto: ".$subject."\\nEnviado: ".gmdate('c')."\\n\\n".$body);
+    }catch(Throwable $e){error_log('Portal email archive request '.(int)$row['id'].': '.$e->getMessage());}
+    return null;
+}
+function lbdt_record_email(int $requestId,string $templateKey,string $recipient,string $subject,string $body,?string $driveFileId=null,?int $documentId=null,string $actor='Sistema'): int {
+    $q=db()->prepare("INSERT INTO request_emails(request_id,template_key,recipient,subject,body,attachment_document_id,drive_file_id,send_status,actor_email,sent_at) VALUES(?,?,?,?,?,?,?,'sent',?,UTC_TIMESTAMP())");
+    $q->execute([$requestId,$templateKey,$recipient,$subject,$body,$documentId,$driveFileId,$actor]);
+    return (int)db()->lastInsertId();
 }
 function request_budget_hash(array $budget): string {
     return hash('sha256',json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
@@ -201,6 +258,59 @@ try {
         session_regenerate_id(true);$_SESSION['admin']=['email'=>$email];out(['ok'=>true]);
     }
     if($path==='auth/logout'&&$method==='POST'){admin_required();$_SESSION=[];if(ini_get('session.use_cookies')){$p=session_get_cookie_params();setcookie(session_name(),'',time()-42000,$p['path'],$p['domain'],$p['secure'],$p['httponly']);}session_destroy();out(['ok'=>true]);}
+    if($path==='portal/summary'&&$method==='GET'){
+        $token=clean_s($_GET['token']??'',64);$row=lbdt_find_request_by_portal_token($token);if(!$row)out(['error'=>'El enlace privado no es válido.'],404);
+        lbdt_expire_portal_quote_if_needed($row);
+        $doc=db()->prepare("SELECT version_no,filename,created_at FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");
+        $doc->execute([(int)$row['id']]);$latest=$doc->fetch()?:null;
+        $canRespond=($row['status']==='Presupuesto enviado' && !empty($row['quote_expires_at']));
+        out([
+            'id'=>(int)$row['id'],'couple_name'=>$row['couple_name'],'wedding_date'=>$row['wedding_date'],
+            'venue'=>$row['venue'],'status'=>$row['status'],'quote_sent_at'=>$row['quote_sent_at'],
+            'quote_expires_at'=>$row['quote_expires_at'],'has_budget'=>(bool)$latest,
+            'budget_version'=>$latest?(int)$latest['version_no']:null,
+            'can_respond'=>$canRespond
+        ]);
+    }
+    if($path==='portal/budget.pdf'&&$method==='GET'){
+        $token=clean_s($_GET['token']??'',64);$row=lbdt_find_request_by_portal_token($token);if(!$row){http_response_code(404);exit;}
+        if(empty($row['quote_sent_at'])){http_response_code(404);exit;}
+        $q=db()->prepare("SELECT content_json,filename FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");
+        $q->execute([(int)$row['id']]);$doc=$q->fetch();if(!$doc){http_response_code(404);exit;}
+        $budget=db_json($doc['content_json']);$pdf=make_budget_pdf($row,$budget);
+        header('Content-Type: application/pdf');header('Content-Length: '.strlen($pdf));
+        header('Content-Disposition: inline; filename="'.str_replace('"','',(string)$doc['filename']).'"');
+        echo $pdf;exit;
+    }
+    if($path==='portal/quote-response'&&$method==='POST'){
+        $token=clean_s($b['token']??'',64);$response=clean_s($b['response']??'',12);
+        if(!in_array($response,['accept','reject'],true))out(['error'=>'Respuesta no válida.'],400);
+        $row=lbdt_find_request_by_portal_token($token);if(!$row)out(['error'=>'El enlace privado no es válido.'],404);
+        lbdt_expire_portal_quote_if_needed($row);
+        if(($row['status']??'')!=='Presupuesto enviado')out(['error'=>'Este presupuesto ya no admite respuestas desde el portal. Actualizad la página para ver su estado.'],409);
+        $status=$response==='accept'?'Presupuesto aceptado':'Presupuesto rechazado';
+        lbdt_set_request_status((int)$row['id'],$status,$response==='accept'?'budget_accepted_by_couple':'budget_rejected_by_couple',$response==='accept'?'La pareja ha aceptado el presupuesto desde su área privada.':'La pareja ha rechazado el presupuesto desde su área privada.',['response'=>$response],'couple');
+        $updated=get_request_row((int)$row['id'])??$row;
+        try{
+            $key=$response==='accept'?'portal_quote_accepted_admin':'portal_quote_rejected_admin';
+            $templates=get_email_templates();$tpl=$templates[$key]??[];
+            $vars=['nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),'lugar'=>$row['venue'],'email'=>$row['email'],'id_solicitud'=>$row['id'],'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/'];
+            $subject=render_email_template((string)($tpl['subject']??($response==='accept'?'Presupuesto aceptado':'Presupuesto rechazado')),$vars);
+            $body=render_email_template((string)($tpl['body']??('La pareja ha respondido: '.$response)),$vars);
+            $adminEmail=(string)cfg('admin_email',cfg('mail_to',''));
+            $sent=smtp_send_message($adminEmail,$subject,$body,(string)$row['email']);
+            if($sent){
+                $driveMailId=lbdt_archive_portal_email($updated,($response==='accept'?'Aviso-presupuesto-aceptado.txt':'Aviso-presupuesto-rechazado.txt'),$subject,$body);
+                $emailId=lbdt_record_email((int)$row['id'],$key,$adminEmail,$subject,$body,$driveMailId,null,'Sistema');
+                request_event((int)$row['id'],'portal_action_admin_notified','Administración notificada de la respuesta de la pareja.',['email_id'=>$emailId,'response'=>$response],'Sistema');
+            }else{
+                request_event((int)$row['id'],'portal_action_admin_notification_pending','La respuesta de la pareja está registrada, pero no se pudo enviar el aviso por correo a administración.',['response'=>$response],'Sistema');
+            }
+        }catch(Throwable $e){error_log('Portal action notification request '.(int)$row['id'].': '.$e->getMessage());}
+        try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets portal response sync request '.(int)$row['id'].': '.$e->getMessage());}
+        out(['ok'=>true,'status'=>$status]);
+    }
+
     if($path==='requests'&&$method==='POST'){if(!rate_ok('request',12,3600))out(['error'=>'Se ha alcanzado el límite temporal de solicitudes.'],429);try{$res=finish_request($b);out($res,201);}catch(InvalidArgumentException $e){out(['error'=>$e->getMessage()],400);}}
 
     if(str_starts_with($path,'admin/'))admin_required();
