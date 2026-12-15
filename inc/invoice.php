@@ -49,8 +49,7 @@ function make_reservation_invoice_pdf(array $request, array $invoiceData): strin
     $cmd .= pdf_text_cmd(42, 711, 9, 'EMISOR', 'F2', [0.42,0.36,0.27]);
     $cmd .= pdf_text_cmd(315, 711, 9, 'CLIENTE', 'F2', [0.42,0.36,0.27]);
     $iy = 693;
-    $cmd .= pdf_draw_width_wrapped_text($cmd, 42, $iy, 9, $issuerName, 235, 'F2', [0.12,0.13,0.14], 12);
-    $iy -= 13;
+    $iy = pdf_draw_width_wrapped_text($cmd, 42, $iy, 9, $issuerName, 235, 'F2', [0.12,0.13,0.14], 12)-1;
     foreach (array_filter([
         'NIF/CIF: '.$issuerTaxId,
         $issuerAddress,
@@ -64,8 +63,7 @@ function make_reservation_invoice_pdf(array $request, array $invoiceData): strin
     }
 
     $ry = 693;
-    $cmd .= pdf_draw_width_wrapped_text($cmd, 315, $ry, 9, $recipientName, 238, 'F2', [0.12,0.13,0.14], 12);
-    $ry -= 13;
+    $ry = pdf_draw_width_wrapped_text($cmd, 315, $ry, 9, $recipientName, 238, 'F2', [0.12,0.13,0.14], 12)-1;
     foreach (array_filter([
         'NIF/CIF: '.$recipientTaxId,
         $recipientAddress,
@@ -100,7 +98,7 @@ function make_reservation_invoice_pdf(array $request, array $invoiceData): strin
     if ($iban !== '') {
         $cmd .= pdf_text_cmd(42, 435, 8, 'IBAN: '.$iban, 'F2', [0.12,0.13,0.14]);
     }
-    $cmd .= pdf_draw_width_wrapped_text($cmd, 42, 405, 8, 'La fecha quedará cerrada una vez que la reserva haya sido abonada y el ingreso verificado por La Banda del Titanic.', 300, 'F1', [0.40,0.41,0.42], 11);
+    pdf_draw_width_wrapped_text($cmd, 42, 405, 8, 'La fecha quedará cerrada una vez que la reserva haya sido abonada y el ingreso verificado por La Banda del Titanic.', 300, 'F1', [0.40,0.41,0.42], 11);
 
     $cmd .= pdf_line_cmd(42, 70, 553, 70, [0.84,0.67,0.35], 0.8);
     $cmd .= pdf_text_cmd(42, 53, 7, 'La Banda del Titanic · hola@labandadeltitanic.com', 'F1', [0.43,0.44,0.45]);
