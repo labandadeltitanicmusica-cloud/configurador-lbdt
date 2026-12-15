@@ -281,13 +281,23 @@ try {
         lbdt_expire_portal_quote_if_needed($row);
         $doc=db()->prepare("SELECT version_no,filename,created_at FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");
         $doc->execute([(int)$row['id']]);$latest=$doc->fetch()?:null;
+        $invoice=db()->prepare("SELECT version_no,filename,created_at FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");
+        $invoice->execute([(int)$row['id']]);$latestInvoice=$invoice->fetch()?:null;
+        $proof=db()->prepare("SELECT id,verification_status,uploaded_at,original_filename FROM request_payment_proofs WHERE request_id=? ORDER BY uploaded_at DESC,id DESC LIMIT 1");
+        $proof->execute([(int)$row['id']]);$latestProof=$proof->fetch()?:null;
         $canRespond=($row['status']==='Presupuesto enviado' && !empty($row['quote_expires_at']));
+        $canUploadProof=in_array((string)$row['status'],['Factura de reserva enviada','Justificante pendiente de corrección'],true) && !empty($row['reservation_invoice_sent_at']);
+        $invoiceData=$latestInvoice?db_json((static function()use($row){$q=db()->prepare("SELECT content_json FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");$q->execute([(int)$row['id']]);return $q->fetchColumn();})()):[];
         out([
             'id'=>(int)$row['id'],'couple_name'=>$row['couple_name'],'wedding_date'=>$row['wedding_date'],
             'venue'=>$row['venue'],'status'=>$row['status'],'quote_sent_at'=>$row['quote_sent_at'],
             'quote_expires_at'=>$row['quote_expires_at'],'has_budget'=>(bool)$latest,
             'budget_version'=>$latest?(int)$latest['version_no']:null,
-            'can_respond'=>$canRespond,'billing_received'=>!empty($row['billing_json'])
+            'can_respond'=>$canRespond,'billing_received'=>!empty($row['billing_json']),
+            'has_invoice'=>(bool)$latestInvoice,'invoice_version'=>$latestInvoice?(int)$latestInvoice['version_no']:null,
+            'invoice_number'=>$row['reservation_invoice_number']??null,'invoice_sent'=>!empty($row['reservation_invoice_sent_at']),
+            'reservation_total'=>$invoiceData['reservation_total']??null,'has_payment_proof'=>(bool)$latestProof,
+            'payment_proof_status'=>$latestProof['verification_status']??null,'can_upload_proof'=>$canUploadProof
         ]);
     }
     if($path==='portal/budget.pdf'&&$method==='GET'){
@@ -296,6 +306,16 @@ try {
         $q=db()->prepare("SELECT content_json,filename FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");
         $q->execute([(int)$row['id']]);$doc=$q->fetch();if(!$doc){http_response_code(404);exit;}
         $budget=db_json($doc['content_json']);$pdf=make_budget_pdf($row,$budget);
+        header('Content-Type: application/pdf');header('Content-Length: '.strlen($pdf));
+        header('Content-Disposition: inline; filename="'.str_replace('"','',(string)$doc['filename']).'"');
+        echo $pdf;exit;
+    }
+    if($path==='portal/reservation-invoice.pdf'&&$method==='GET'){
+        $token=clean_s($_GET['token']??'',64);$row=lbdt_find_request_by_portal_token($token);if(!$row){http_response_code(404);exit;}
+        if(empty($row['reservation_invoice_sent_at'])){http_response_code(404);exit;}
+        $q=db()->prepare("SELECT content_json,filename FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");
+        $q->execute([(int)$row['id']]);$doc=$q->fetch();if(!$doc){http_response_code(404);exit;}
+        $pdf=make_reservation_invoice_pdf($row,db_json($doc['content_json']));
         header('Content-Type: application/pdf');header('Content-Length: '.strlen($pdf));
         header('Content-Disposition: inline; filename="'.str_replace('"','',(string)$doc['filename']).'"');
         echo $pdf;exit;
@@ -331,6 +351,56 @@ try {
 
     if($path==='requests'&&$method==='POST'){if(!rate_ok('request',12,3600))out(['error'=>'Se ha alcanzado el límite temporal de solicitudes.'],429);try{$res=finish_request($b);out($res,201);}catch(InvalidArgumentException $e){out(['error'=>$e->getMessage()],400);}}
 
+    if($path==='portal/payment-proof'&&$method==='POST'){
+        $token=clean_s($b['token']??'',64);$row=lbdt_find_request_by_portal_token($token);if(!$row)out(['error'=>'El enlace privado no es válido.'],404);
+        if(!in_array((string)$row['status'],['Factura de reserva enviada','Justificante pendiente de corrección'],true) || empty($row['reservation_invoice_sent_at']))out(['error'=>'Primero debe estar enviada la factura de reserva.'],409);
+        $mime=strtolower(clean_s($b['mime_type']??'',100));
+        $allowed=['application/pdf'=>'pdf','image/jpeg'=>'jpg','image/png'=>'png'];
+        if(!isset($allowed[$mime]))out(['error'=>'Solo se admiten archivos PDF, JPG o PNG.'],400);
+        $encoded=(string)($b['content_base64']??'');$content=base64_decode($encoded,true);
+        if($content===false || $content==='')out(['error'=>'El archivo no se ha podido leer.'],400);
+        $size=strlen($content);if($size>8*1024*1024)out(['error'=>'El archivo supera el límite de 8 MB.'],413);
+        $valid=$mime==='application/pdf'?str_starts_with($content,'%PDF-'):($mime==='image/png'?substr($content,0,8)==="\x89PNG\r\n\x1a\n":substr($content,0,3)==="\xFF\xD8\xFF");
+        if(!$valid)out(['error'=>'El contenido del archivo no coincide con su formato.'],400);
+        $originalName=clean_s($b['filename']??('justificante.'.$allowed[$mime]),255);
+        $ascii=function_exists('iconv')?iconv('UTF-8','ASCII//TRANSLIT//IGNORE',$originalName):$originalName;
+        $safe=preg_replace('/[^A-Za-z0-9._-]+/','-',(string)$ascii);
+        $filename='Justificante-reserva-'.$row['id'].'-'.gmdate('Ymd-His').'.'.$allowed[$mime];
+        try{
+            $folder=google_ensure_request_folder($row);
+            if(!$folder)out(['error'=>'Google Drive no está conectado. No podemos guardar el justificante todavía.'],503);
+            $driveId=google_upload_binary($folder,$filename,$mime,$content);
+            if(!$driveId)out(['error'=>'Google Drive no ha devuelto el identificador del archivo.'],503);
+        }catch(Throwable $e){error_log('Payment proof Drive upload request '.(int)$row['id'].': '.$e->getMessage());out(['error'=>'No se pudo guardar el justificante en Google Drive. Inténtalo de nuevo o contacta con nosotros.'],503);}
+        $id=(int)$row['id'];$hash=hash('sha256',$content);
+        $ins=db()->prepare("INSERT INTO request_payment_proofs(request_id,drive_file_id,original_filename,mime_type,file_size_bytes,file_sha256,verification_status) VALUES(?,?,?,?,?,?, 'pending')");
+        $ins->execute([$id,$driveId,$originalName,$mime,$size,$hash]);$proofId=(int)db()->lastInsertId();
+        lbdt_set_request_status($id,'Justificante recibido','payment_proof_uploaded','La pareja ha subido el justificante de pago de la reserva.',['proof_id'=>$proofId,'drive_file_id'=>$driveId,'filename'=>$originalName,'size'=>$size],'couple');
+        $updated=get_request_row($id)??$row;
+        $mailSent=false;
+        try{
+            $templates=get_email_templates();$tpl=$templates['portal_payment_proof_received_admin']??[];
+            $vars=['nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),
+                'id_solicitud'=>$id,'numero_factura'=>$row['reservation_invoice_number']??'','total_reserva'=>'',
+                'nombre_archivo'=>$originalName,'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/'];
+            $subject=render_email_template((string)($tpl['subject']??'Justificante de reserva recibido · '.$row['couple_name']),$vars);
+            $body=render_email_template((string)($tpl['body']??'La pareja ha subido el justificante de la solicitud #'.$id.'. Comprueba el ingreso real.'),$vars);
+            $adminEmail=(string)cfg('admin_email',cfg('mail_to',''));
+            $mailSent=smtp_send_message($adminEmail,$subject,$body,(string)$row['email']);
+            if($mailSent){
+                $mailDrive=lbdt_archive_portal_email($updated,'Aviso-justificante-recibido.txt',$subject,$body);
+                $mailId=lbdt_record_email($id,'portal_payment_proof_received_admin',$adminEmail,$subject,$body,$mailDrive,null,'Sistema');
+                request_event($id,'payment_proof_admin_notified','Administración notificada de la recepción del justificante.',['email_id'=>$mailId,'proof_id'=>$proofId,'drive_file_id'=>$mailDrive],'Sistema');
+            }else{
+                request_event($id,'payment_proof_admin_notification_pending','Justificante recibido, pero no se pudo enviar el aviso por correo a administración.',['proof_id'=>$proofId],'Sistema');
+            }
+        }catch(Throwable $e){error_log('Payment proof admin notification request '.$id.': '.$e->getMessage());}
+        $proofRow=['id'=>$proofId,'request_id'=>$id,'drive_file_id'=>$driveId,'original_filename'=>$originalName,'mime_type'=>$mime,'file_size_bytes'=>$size,'file_sha256'=>$hash,'verification_status'=>'pending','uploaded_at'=>gmdate('Y-m-d H:i:s'),'sheet_row'=>null];
+        try{google_sync_payment_proof($proofRow,$updated);}catch(Throwable $e){error_log('Sheets proof sync request '.$id.': '.$e->getMessage());}
+        try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets proof request status sync '.$id.': '.$e->getMessage());}
+        out(['ok'=>true,'status'=>'Justificante recibido','proof_id'=>$proofId,'adminEmailSent'=>$mailSent]);
+    }
+
     if($path==='portal/billing-details'&&$method==='POST'){
         $token=clean_s($b['token']??'',64);$row=lbdt_find_request_by_portal_token($token);if(!$row)out(['error'=>'El enlace privado no es válido.'],404);
         if((string)$row['status']!=='Disponibilidad confirmada')out(['error'=>'Primero debemos confirmar la disponibilidad de la fecha. Actualizad el espacio privado.'],409);
@@ -348,7 +418,7 @@ try {
             if($billing[$key]==='')out(['error'=>'Completa el campo obligatorio: '.$label.'.'],400);
         }
         $id=(int)$row['id'];
-        $u=db()->prepare("UPDATE requests SET billing_json=?,status='Datos de facturación recibidos',last_action_by='couple',last_action_at=UTC_TIMESTAMP() WHERE id=? AND status='Disponibilidad confirmada'");
+        $u=db()->prepare("UPDATE requests SET billing_json=?,status='Datos de facturación recibidos',last_action_by='couple',last_action_at=UTC_TIMESTAMP(),customer_action_pending=1 WHERE id=? AND status='Disponibilidad confirmada'");
         $u->execute([json_encode($billing,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$id]);
         if($u->rowCount()<1)out(['error'=>'Los datos ya se han recibido o la solicitud ha cambiado de estado. Actualizad la página.'],409);
         $updated=get_request_row($id)??$row;
