@@ -321,7 +321,7 @@ function applyTexts(){
  if(scheduleNote)scheduleNote.textContent=val('editSchedule');
  setText($('submit'),val('editSubmit'));
 }
-async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:formatAdminDate(x.wedding_date),venue:x.venue,province:x.province||'Provincia por confirmar',distanceKm:Number(x.distance_km??x.budget_json?.km??0),ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,availabilityInitial:x.availability_initial,quoteSentAt:x.quote_sent_at||null,quoteExpiresAt:x.quote_expires_at||null,quoteFollowupAt:x.quote_followup_at||null,quoteFollowupDue:!!x.quote_followup_due,lastActionBy:x.last_action_by||null,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate??prices.vat??0),originalVatRate:Number(x.budget_json?.vatRate??prices.vat??0),latestBudgetDocument:x.latest_budget_document||null,latestBudgetVersion:Number(x.latest_budget_document?.version_no||0),budgetMatchesPdf:!!x.budget_matches_latest_pdf,dbId:x.id}));renderRequests();}
+async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:formatAdminDate(x.wedding_date),venue:x.venue,province:x.province||'Provincia por confirmar',distanceKm:Number(x.distance_km??x.budget_json?.km??0),ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,availabilityInitial:x.availability_initial,availabilityFinal:x.availability_final,quoteSentAt:x.quote_sent_at||null,quoteExpiresAt:x.quote_expires_at||null,quoteFollowupAt:x.quote_followup_at||null,quoteFollowupDue:!!x.quote_followup_due,lastActionBy:x.last_action_by||null,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},billingData:x.billing_json||null,budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate??prices.vat??0),originalVatRate:Number(x.budget_json?.vatRate??prices.vat??0),latestBudgetDocument:x.latest_budget_document||null,latestBudgetVersion:Number(x.latest_budget_document?.version_no||0),budgetMatchesPdf:!!x.budget_matches_latest_pdf,dbId:x.id}));renderRequests();}
 async function openAdmin(){try{const me=await api('/api/auth/me');if(!me.authenticated){$('loginOverlay').hidden=false;return;}switchView('admin');await loadAdminRequests();await loadPersistentSettings();const gs=await api('/api/admin/google-status');$('googleStatus').textContent=gs.connected?'Google: conectado':'Google: pendiente de conexión';}catch(e){alert(e.message)}}
 $('publicNav').onclick=()=>switchView('public');$('adminNav').onclick=openAdmin;$('cancelLogin').onclick=()=>{$('loginOverlay').hidden=true};
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('loginStatus').textContent='Comprobando acceso…';try{await api('/api/auth/login',{method:'POST',body:JSON.stringify({email:val('loginEmail'),password:val('loginPassword')})});$('loginPassword').value='';$('loginOverlay').hidden=true;await openAdmin();}catch(err){$('loginStatus').textContent=err.message;}};
@@ -388,6 +388,11 @@ function showRequestDetail(r){
  const noAvailTemplate=emailTemplates.availability_no||{};
  const noAvailVars=emailVariablesForRequest(r);
  const initialAvailabilityHtml=needsInitialCheck?`<div class="admin-card" style="margin:12px 0"><h4>Comprobar disponibilidad inicial</h4><p>Si no podéis actuar, responde directamente sin generar presupuesto. Si sí podéis, marca la disponibilidad y continúa preparando la propuesta.</p><div class="detail-actions"><button class="primary" id="markInitialAvailable" style="width:auto;margin:0">Marcar fecha inicialmente disponible</button></div><h4 style="margin-top:16px">Responder que no hay disponibilidad</h4><label for="initialNoSubject">Asunto</label><input id="initialNoSubject" value="${safeText(fillEmailTemplate(noAvailTemplate.subject||'Disponibilidad para vuestra boda · La Banda del Titanic',noAvailVars))}"><label for="initialNoBody" style="margin-top:9px">Mensaje</label><textarea id="initialNoBody" rows="7">${safeText(fillEmailTemplate(noAvailTemplate.body||'Hola {{nombre_pareja}},\\n\\nMuchas gracias por vuestro interés. Lamentablemente, no tenemos disponibilidad para vuestra fecha, {{fecha_boda}}.\\n\\nUn abrazo,\\nLa Banda del Titanic',noAvailVars))}</textarea><div class="detail-actions"><button class="secondary" id="sendInitialUnavailable">Enviar respuesta y cerrar solicitud</button><span class="hint" id="initialAvailabilityStatus"></span></div></div>`:'';
+ const needsFinalCheck=r.status==='Presupuesto aceptado';
+ const yesAvailTemplate=emailTemplates.availability_yes||{};
+ const noAfterTemplate=emailTemplates.availability_no_after_acceptance||{};
+ const finalAvailabilityHtml=needsFinalCheck?`<div class="admin-card" style="margin:12px 0"><h4>Volver a comprobar la disponibilidad</h4><p>La pareja ha aceptado el presupuesto. Comprueba la agenda de nuevo antes de confirmar la fecha.</p><h4>Si la fecha sigue disponible</h4><label for="finalYesSubject">Asunto</label><input id="finalYesSubject" value="${safeText(fillEmailTemplate(yesAvailTemplate.subject||'Disponibilidad confirmada para vuestra boda · La Banda del Titanic',noAvailVars))}"><label for="finalYesBody" style="margin-top:9px">Mensaje</label><textarea id="finalYesBody" rows="7">${safeText(fillEmailTemplate(yesAvailTemplate.body||'Hola {{nombre_pareja}}, seguimos teniendo disponibilidad. Completad vuestros datos fiscales desde el espacio privado: {{enlace_portal}}',noAvailVars))}</textarea><div class="detail-actions"><button class="primary" id="sendFinalAvailable" style="width:auto;margin:0">Confirmar disponibilidad y pedir datos fiscales</button></div><h4 style="margin-top:16px">Si la fecha ya no está disponible</h4><label for="finalNoSubject">Asunto</label><input id="finalNoSubject" value="${safeText(fillEmailTemplate(noAfterTemplate.subject||'Actualización sobre la disponibilidad de vuestra boda · La Banda del Titanic',noAvailVars))}"><label for="finalNoBody" style="margin-top:9px">Mensaje</label><textarea id="finalNoBody" rows="6">${safeText(fillEmailTemplate(noAfterTemplate.body||'Hola {{nombre_pareja}}, lamentablemente la fecha ya no está disponible. Sentimos no poder acompañaros.',noAvailVars))}</textarea><div class="detail-actions"><button class="secondary" id="sendFinalUnavailable">Comunicar que ya no hay disponibilidad</button><span class="hint" id="finalAvailabilityStatus"></span></div></div>`:'';
+
 
  const selectedExtrasText=String(form['Extras seleccionados']??'').trim();
  let selectedExtraItems=Array.isArray(r.budgetLines.extra_items)?r.budgetLines.extra_items:(Array.isArray(form['Detalle de extras'])?form['Detalle de extras']:[]);
@@ -411,12 +416,14 @@ function showRequestDetail(r){
  $('requestDetail').hidden=false;
  $('requestDetail').innerHTML=`<h3>Solicitud #${r.id} · ${safeText(r.name)}</h3>
  ${initialAvailabilityHtml}
+ ${finalAvailabilityHtml}
  <div class="detail-grid">
  <p><b>Correo:</b> ${safeText(r.email)}</p><p><b>Teléfono:</b> ${safeText(r.phone||'—')}</p>
  <p><b>Fecha de boda:</b> ${safeText(r.date)}</p><p><b>Lugar de celebración:</b> ${safeText(r.venue)}</p>
  <p><b>Hora de intervención:</b> ${safeText(r.interventionTime||'—')}</p><p><b>Modalidad:</b> ${safeText(r.detail)}</p>
  </div><h4>Distancia para administración</h4><div class="detail-grid"><p><b>Distancia calculada por Google Maps:</b> ${r.distanceKm>0?safeText(r.distanceKm.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' km · desde Plaza de Castilla (solo ida)'):'No disponible'}</p></div>
  <h4>Datos del formulario</h4><div class="detail-grid">${fields||'<p>Solicitud de ejemplo sin ficha completa.</p>'}</div>
+ ${r.billingData?'<h4>Datos de facturación recibidos</h4><div class="detail-grid">'+Object.entries(r.billingData).map(([k,v])=>'<p><b>'+safeText(({legal_name:'Nombre o razón social',tax_id:'NIF/CIF',address:'Dirección fiscal',postcode:'Código postal',city:'Localidad',province:'Provincia',country:'País'})[k]||k)+':</b> '+safeText(v)+'</p>').join('')+'</div>':''}
  <h4>Planteamiento</h4><div class="detail-grid">${Object.entries(schedule).map(([k,v])=>`<p><b>${safeText(k)}:</b> ${safeText(v)}</p>`).join('')}</div>
  <h4>Presupuesto interno · editable antes de enviarlo</h4>
  <div id="editableBudget">
@@ -459,6 +466,18 @@ function showRequestDetail(r){
   $('sendInitialUnavailable').onclick=async()=>{
    const btn=$('sendInitialUnavailable'),status=$('initialAvailabilityStatus');btn.disabled=true;status.textContent='Enviando respuesta…';
    try{await api('/api/admin/requests/'+(r.dbId||r.id)+'/availability/initial-no',{method:'POST',body:JSON.stringify({subject:val('initialNoSubject'),body:val('initialNoBody')})});await loadAdminRequests();const latest=requests.find(x=>x.id===r.id);if(latest)showRequestDetail(latest);alert('Respuesta de no disponibilidad enviada.');}
+   catch(e){btn.disabled=false;status.textContent=e.message;alert(e.message);}
+  };
+ }
+ if(needsFinalCheck){
+  $('sendFinalAvailable').onclick=async()=>{
+   const btn=$('sendFinalAvailable');btn.disabled=true;
+   try{await api('/api/admin/requests/'+(r.dbId||r.id)+'/availability/final-yes',{method:'POST',body:JSON.stringify({subject:val('finalYesSubject'),body:val('finalYesBody')})});await loadAdminRequests();const latest=requests.find(x=>x.id===r.id);if(latest)showRequestDetail(latest);alert('Disponibilidad confirmada y solicitud de datos fiscales enviada.');}
+   catch(e){btn.disabled=false;alert(e.message);}
+  };
+  $('sendFinalUnavailable').onclick=async()=>{
+   const btn=$('sendFinalUnavailable'),status=$('finalAvailabilityStatus');btn.disabled=true;status.textContent='Enviando respuesta…';
+   try{await api('/api/admin/requests/'+(r.dbId||r.id)+'/availability/final-no',{method:'POST',body:JSON.stringify({subject:val('finalNoSubject'),body:val('finalNoBody')})});await loadAdminRequests();const latest=requests.find(x=>x.id===r.id);if(latest)showRequestDetail(latest);alert('Respuesta de no disponibilidad enviada.');}
    catch(e){btn.disabled=false;status.textContent=e.message;alert(e.message);}
   };
  }
