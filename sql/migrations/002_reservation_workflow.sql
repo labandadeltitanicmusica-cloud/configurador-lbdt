@@ -78,3 +78,26 @@ SET quote_expires_at = DATE_ADD(quote_sent_at, INTERVAL 30 DAY),
     quote_followup_at = DATE_ADD(quote_sent_at, INTERVAL 90 DAY)
 WHERE quote_sent_at IS NOT NULL
   AND (quote_expires_at IS NULL OR quote_followup_at IS NULL);
+
+-- Recuperar la comprobación inicial de disponibilidad para presupuestos ya enviados
+-- y normalizar únicamente los estados heredados del flujo anterior.
+UPDATE requests r
+JOIN (
+  SELECT request_id, MAX(sent_at) AS last_budget_sent_at
+  FROM request_emails
+  WHERE template_key = 'budget_to_couple'
+    AND send_status = 'sent'
+    AND sent_at IS NOT NULL
+  GROUP BY request_id
+) sent ON sent.request_id = r.id
+SET r.availability_initial = 1,
+    r.availability_checked_at = COALESCE(r.availability_checked_at, sent.last_budget_sent_at),
+    r.status = CASE
+      WHEN r.status = 'Enviado' THEN 'Presupuesto enviado'
+      WHEN r.status = 'Aceptado' THEN 'Presupuesto aceptado'
+      WHEN r.status = 'Rechazado' THEN 'Presupuesto rechazado'
+      ELSE r.status
+    END
+WHERE r.availability_initial IS NULL
+  AND r.status IN ('Enviado','Aceptado','Rechazado','Presupuesto enviado');
+
