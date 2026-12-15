@@ -232,6 +232,32 @@ function google_sync_payment_proof(array $proof,array $request): void {
     }
 }
 
+function google_sync_repertoire_selection(array $selection,array $request): void {
+    $sheet=google_sheet_id_for_workflow();if(!$sheet)return;
+    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Reservas!A1:H1').'?valueInputOption=RAW',['values'=>[['ID solicitud','Fecha boda','Pareja','Número de factura','Fecha selección','Canciones elegidas','Observaciones','Estado']]]);
+    $songs=[];
+    foreach($selection['selected']??[] as $song){
+        if(!is_array($song))continue;
+        $songs[]=trim((string)($song['title']??'')).' — '.trim((string)($song['artist']??''));
+    }
+    $values=[
+        (string)$request['id'],substr((string)$request['wedding_date'],0,10),(string)$request['couple_name'],
+        (string)($request['reservation_invoice_number']??''),(string)($selection['submitted_at']??''),
+        implode("\n",$songs),(string)($selection['notes']??''),(string)($request['status']??'Reserva cobrada')
+    ];
+    $sheetRow=(int)($selection['sheet_row']??0);
+    if($sheetRow<2){
+        $append=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Reservas!A:H').':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',['values'=>[$values]]);
+        $range=$append['updates']['updatedRange']??'';
+        if(preg_match('/![A-Z]+(\\d+):/',$range,$match))$sheetRow=(int)$match[1];
+        if($sheetRow>1){$u=db()->prepare('UPDATE request_song_selections SET sheet_row=? WHERE request_id=?');$u->execute([$sheetRow,(int)$request['id']]);}
+    }
+    if($sheetRow>1){
+        $range='Reservas!A'.$sheetRow.':H'.$sheetRow;
+        google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode($range).'?valueInputOption=RAW',['values'=>[$values]]);
+    }
+}
+
 function google_sync_request(array $row): array {
     $tokens=google_tokens();if(!$tokens)return ['folder'=>null,'sheet_row'=>null];$root=(string)db_setting('google_drive_root_folder_id','');if(!$root){$root=(string)cfg('google_drive_root_folder_id','');}if(!$root){$res=google_resource_setup();$root=$res['root'];}
     $date=substr((string)$row['wedding_date'],0,10);$folderName=$date.' · '.$row['couple_name'];
