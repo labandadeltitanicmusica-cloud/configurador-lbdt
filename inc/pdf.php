@@ -124,23 +124,38 @@ function pdf_selected_extra_items(array $request, array $budget): array {
     $form = pdf_request_form_data($request);
     $selectedText = trim((string)($form['Extras seleccionados'] ?? ''));
     if ($selectedText === '' || $selectedText === 'No se requieren') return [];
+
+    // Las solicitudes nuevas conservan los precios vigentes al enviarse.
+    $snapshot = $budget['extra_items'] ?? ($form['Detalle de extras'] ?? []);
+    $items = [];
+    if (is_array($snapshot)) {
+        foreach ($snapshot as $extra) {
+            if (!is_array($extra)) continue;
+            $name = trim((string)($extra['name'] ?? $extra[0] ?? ''));
+            if ($name === '') continue;
+            $price = max(0, (float)($extra['price'] ?? $extra[1] ?? 0));
+            $items[] = [$name, $price];
+        }
+    }
+    if ($items) return $items;
+
+    // Compatibilidad con solicitudes anteriores: recuperar el precio desde Extras.
     $selectedNames = array_values(array_filter(array_map('trim', explode(',', $selectedText))));
     $available = function_exists('db_setting') ? (db_setting('ui_extras', []) ?: []) : [];
-    $items = [];
     $sum = 0.0;
     foreach ($available as $extra) {
         $name = trim((string)($extra['name'] ?? ''));
         if ($name !== '' && in_array($name, $selectedNames, true)) {
-            $price = (float)($extra['price'] ?? 0);
+            $price = max(0, (float)($extra['price'] ?? 0));
             $items[] = [$name, $price];
             $sum += $price;
         }
     }
     $total = (float)($budget['extras'] ?? 0);
-    if (!$items) {
-        $items[] = [$selectedText, $total];
-        return $items;
-    }
+    if (!$items) return [[$selectedText, $total]];
+
+    // En solicitudes antiguas el campo agregado pudo quedar guardado a cero.
+    if ($total <= 0 && $sum > 0) return $items;
     $difference = $total - $sum;
     if (abs($difference) > 0.009) $items[] = ['Ajuste de extras', $difference];
     return $items;
