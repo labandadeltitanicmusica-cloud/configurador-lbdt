@@ -494,6 +494,92 @@ try {
         $row=get_request_row($id);if($row){try{google_sync_request_workflow($row);}catch(Throwable $e){error_log('Sheets status sync request '.$id.': '.$e->getMessage());}}
         out(['ok'=>true,'status'=>$status]);
     }
+    if(preg_match('#^admin/requests/(\\d+)/reservation-invoice/generate$#',$path,$m)&&$method==='POST'){
+        $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        if(!in_array((string)$row['status'],['Datos de facturación recibidos','Factura de reserva enviada'],true))out(['error'=>'La factura solo puede prepararse después de recibir los datos de facturación.'],409);
+        if(!empty($row['reservation_invoice_sent_at']))out(['error'=>'La factura ya se ha enviado. Para evitar duplicar numeración o documentos, no se puede generar otra desde aquí.'],409);
+        $billing=db_json($row['billing_json']??null);if(!$billing)out(['error'=>'No hay datos de facturación guardados para esta solicitud.'],409);
+        $budget=db_json($row['budget_json']??[]);
+        $issuer=array_merge(default_invoice_details(),db_setting('ui_invoice_details',[])?:[]);
+        foreach(['legal_name'=>'razón social del emisor','tax_id'=>'NIF/CIF del emisor','address'=>'dirección fiscal del emisor','postcode'=>'código postal del emisor','city'=>'localidad del emisor','province'=>'provincia del emisor','country'=>'país del emisor','email'=>'correo del emisor','iban'=>'IBAN'] as $key=>$label){
+            if(trim((string)($issuer[$key]??''))==='')out(['error'=>'Completa primero los datos de facturación de la banda: '.$label.'.'],409);
+        }
+        $number=clean_s($b['invoice_number']??'',80);
+        if($number==='')out(['error'=>'Introduce el número de factura.'],400);
+        if(!preg_match('/^[A-Za-z0-9][A-Za-z0-9\\/._-]{0,79}$/',$number))out(['error'=>'El número de factura contiene caracteres no permitidos.'],400);
+        $existing=db()->prepare('SELECT id,reservation_invoice_number FROM requests WHERE reservation_invoice_number=? AND id<>? LIMIT 1');
+        $existing->execute([$number,$id]);if($existing->fetch())out(['error'=>'Ese número de factura ya está asignado a otra solicitud.'],409);
+        if(!empty($row['reservation_invoice_number']) && (string)$row['reservation_invoice_number']!==$number)out(['error'=>'Esta solicitud ya tiene un número de factura asignado. No se puede cambiar desde aquí.'],409);
+        $amounts=lbdt_reservation_amounts($budget);
+        if($amounts['reservation_total']<=0)out(['error'=>'El importe de la reserva calculado es cero. Revisa primero el presupuesto.'],409);
+        $invoiceData=[
+            'invoice_number'=>$number,
+            'issue_date'=>(new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid')))->format('d/m/Y'),
+            'issuer'=>$issuer,'recipient'=>$billing,
+            'reservation_rate'=>$amounts['reservation_rate'],'vat_rate'=>$amounts['vat_rate'],
+            'reservation_base'=>$amounts['reservation_base'],'reservation_vat'=>$amounts['reservation_vat'],'reservation_total'=>$amounts['reservation_total'],
+            'budget_base'=>(float)($budget['base']??0),'budget_total'=>(float)($budget['total']??0)
+        ];
+        $pdf=make_reservation_invoice_pdf($row,$invoiceData);$fileHash=hash('sha256',$pdf);
+        $contentJson=json_encode($invoiceData,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+        $contentHash=hash('sha256',$contentJson);
+        $q=db()->prepare("SELECT COALESCE(MAX(version_no),0)+1 AS next_version FROM request_documents WHERE request_id=? AND document_type='reservation_invoice'");
+        $q->execute([$id]);$version=(int)$q->fetchColumn();
+        $filename=lbdt_invoice_pdf_filename($number);$driveId=null;
+        try{$folder=google_ensure_request_folder($row);if($folder)$driveId=google_upload_pdf($folder,$filename,$pdf);}
+        catch(Throwable $e){error_log('Reservation invoice Drive upload request '.$id.': '.$e->getMessage());}
+        $ins=db()->prepare("INSERT INTO request_documents(request_id,document_type,version_no,filename,drive_file_id,content_json,content_hash,file_hash,created_by) VALUES(?,'reservation_invoice',?,?,?,?,?,?,?)");
+        $ins->execute([$id,$version,$filename,$driveId,$contentJson,$contentHash,$fileHash,(string)($_SESSION['admin']['email']??'')]);
+        $documentId=(int)db()->lastInsertId();
+        $u=db()->prepare('UPDATE requests SET reservation_invoice_number=? WHERE id=?');$u->execute([$number,$id]);
+        request_event($id,'reservation_invoice_generated','Factura de reserva generada · nº '.$number.' · versión '.$version,['version'=>$version,'document_id'=>$documentId,'drive_file_id'=>$driveId,'amounts'=>$amounts]);
+        out(['ok'=>true,'invoiceNumber'=>$number,'version'=>$version,'documentId'=>$documentId,'filename'=>$filename,'driveSaved'=>(bool)$driveId,'pdfUrl'=>'/api/admin/requests/'.$id.'/reservation-invoice.pdf?version='.$version,'amounts'=>$amounts]);
+    }
+    if(preg_match('#^admin/requests/(\\d+)/send-reservation-invoice$#',$path,$m)&&$method==='POST'){
+        $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        if(!in_array((string)$row['status'],['Datos de facturación recibidos','Factura de reserva enviada'],true))out(['error'=>'La solicitud no está preparada para enviar la factura.'],409);
+        $q=db()->prepare("SELECT * FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");
+        $q->execute([$id]);$doc=$q->fetch();if(!$doc)out(['error'=>'Genera primero la factura y revisa su PDF.'],409);
+        $invoiceData=db_json($doc['content_json']);$pdf=make_reservation_invoice_pdf($row,$invoiceData);
+        if(!hash_equals((string)$doc['file_hash'],hash('sha256',$pdf)))out(['error'=>'La factura no coincide con la versión guardada. Regenera el documento antes de enviarlo.'],409);
+        $subject=clean_s($b['subject']??'',200);$body=clean_s($b['body']??'',8000);
+        if(!$subject||!$body)out(['error'=>'El asunto y el mensaje son obligatorios.'],400);
+        $token=bin2hex(random_bytes(32));
+        $vars=[
+            'nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),
+            'lugar'=>$row['venue'],'numero_factura'=>$invoiceData['invoice_number']??$row['reservation_invoice_number'],
+            'total_reserva'=>pdf_money($invoiceData['reservation_total']??0),'iban'=>$invoiceData['issuer']['iban']??'',
+            'id_solicitud'=>$id,'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/',
+            'enlace_portal'=>rtrim((string)cfg('app_url',''),'/').'/#portal='.$token
+        ];
+        $sent=send_templated_email('reservation_invoice_to_couple',(string)$row['email'],$vars,['subject'=>$subject,'body'=>$body],
+            [['filename'=>$doc['filename'],'mime'=>'application/pdf','content'=>$pdf]]);
+        if(!$sent)out(['error'=>'El servidor SMTP no está configurado o no ha enviado el correo.'],503);
+        $tokenUpdate=db()->prepare('UPDATE requests SET portal_token_hash=?,portal_token_created_at=UTC_TIMESTAMP() WHERE id=?');
+        $tokenUpdate->execute([hash('sha256',$token),$id]);
+        $driveMailId=lbdt_archive_portal_email($row,'Correo-factura-reserva-'.$doc['version_no'].'.txt',$subject,$body);
+        $emailId=lbdt_record_email($id,'reservation_invoice_to_couple',(string)$row['email'],$subject,$body,$driveMailId,(int)$doc['id'],(string)($_SESSION['admin']['email']??''));
+        lbdt_set_request_status($id,'Factura de reserva enviada','reservation_invoice_sent','Factura de reserva enviada a la pareja.',['invoice_number'=>$invoiceData['invoice_number']??'','document_version'=>(int)$doc['version_no'],'email_id'=>$emailId,'drive_file_id'=>$driveMailId],'admin');
+        $u=db()->prepare('UPDATE requests SET reservation_invoice_sent_at=UTC_TIMESTAMP() WHERE id=?');$u->execute([$id]);
+        $updated=get_request_row($id);if($updated){try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets invoice send sync request '.$id.': '.$e->getMessage());}}
+        out(['ok'=>true,'sent'=>true,'status'=>'Factura de reserva enviada','driveEmailSaved'=>(bool)$driveMailId]);
+    }
+    if(preg_match('#^admin/requests/(\\d+)/reservation-invoice.pdf$#',$path,$m)&&$method==='GET'){
+        $id=(int)$m[1];$row=get_request_row($id);if(!$row){http_response_code(404);exit;}
+        $version=(int)($_GET['version']??0);
+        if($version>0){
+            $q=db()->prepare("SELECT content_json,filename FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' AND version_no=?");
+            $q->execute([$id,$version]);
+        }else{
+            $q=db()->prepare("SELECT content_json,filename FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");
+            $q->execute([$id]);
+        }
+        $doc=$q->fetch();if(!$doc){http_response_code(404);exit;}
+        $pdf=make_reservation_invoice_pdf($row,db_json($doc['content_json']));
+        header('Content-Type: application/pdf');header('Content-Length: '.strlen($pdf));
+        $download=($_GET['download']??'')==='1';header('Content-Disposition: '.($download?'attachment':'inline').'; filename="'.str_replace('"','',$doc['filename']).'"');
+        echo $pdf;exit;
+    }
     if(preg_match('#^admin/requests/(\d+)/communications$#',$path,$m)&&$method==='GET'){
         $q=db()->prepare('SELECT id,template_key,recipient,subject,body,send_status,drive_file_id,sent_at,created_at FROM request_emails WHERE request_id=? ORDER BY created_at ASC,id ASC');
         $q->execute([(int)$m[1]]);out($q->fetchAll());
