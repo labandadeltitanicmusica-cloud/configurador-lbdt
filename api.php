@@ -31,6 +31,30 @@ function lbdt_reservation_amounts(array $budget): array {
     $reservationVat=round($reservationBase*$vatRate/100,2);
     return ['reservation_rate'=>$rate,'vat_rate'=>$vatRate,'reservation_base'=>$reservationBase,'reservation_vat'=>$reservationVat,'reservation_total'=>round($reservationBase+$reservationVat,2)];
 }
+
+function lbdt_normalize_budget_totals(array $budget): array {
+    $lineKeys=['band','sound','travel','log','diet','hotel','extras'];
+    $subtotal=0.0;
+    foreach($lineKeys as $key)$subtotal+=max(0,(float)($budget[$key]??0));
+    $discount=max(0,(float)($budget['discount']??0));
+    $base=round(max(0,$subtotal-$discount),2);
+    $prices=array_merge(default_budget_prices(),db_setting('ui_prices',[])?:[]);
+    $vatRate=max(0,(float)($budget['vatRate']??$prices['vat']??21));
+    $depositRate=max(0,min(100,(float)($budget['depositRate']??$prices['deposit']??20)));
+    $vat=round($base*$vatRate/100,2);
+    $total=round($base+$vat,2);
+    $depositBase=round($base*$depositRate/100,2);
+    $depositVat=round($depositBase*$vatRate/100,2);
+    $budget['base']=$base;
+    $budget['vatRate']=$vatRate;
+    $budget['vat']=$vat;
+    $budget['total']=$total;
+    $budget['depositRate']=$depositRate;
+    $budget['depositBase']=$depositBase;
+    $budget['depositVat']=$depositVat;
+    $budget['deposit']=round($depositBase+$depositVat,2);
+    return $budget;
+}
 function lbdt_invoice_pdf_filename(string $number): string {
     $ascii=function_exists('iconv')?iconv('UTF-8','ASCII//TRANSLIT//IGNORE',$number):$number;
     $safe=preg_replace('/[^A-Za-z0-9._-]+/','-',(string)$ascii);
@@ -884,7 +908,8 @@ try {
     }
     if(preg_match('#^admin/requests/(\d+)/budget$#',$path,$m)&&$method==='PUT'){
         $budget=$b['budget']??null;if(!is_array($budget))out(['error'=>'Presupuesto no válido'],400);
-        $id=(int)$m[1];$q=db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');
+        $id=(int)$m[1];$budget=lbdt_normalize_budget_totals($budget);
+        $q=db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');
         $q->execute([json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$id]);
         $row=get_request_row($id);
         if($row && in_array((string)$row['status'],['Pendiente','Solicitud recibida','En revisión','En preparación','PDF generado','Presupuesto preparado','Disponibilidad comprobada'],true)){
@@ -898,7 +923,7 @@ try {
     if(preg_match('#^admin/requests/(\d+)/generate-pdf$#',$path,$m)&&$method==='POST'){
         $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
         if((int)($row['availability_initial']??0)!==1)out(['error'=>'Antes de generar el PDF debes marcar que inicialmente hay disponibilidad.'],409);
-        $budget=db_json($row['budget_json']);
+        $budget=lbdt_normalize_budget_totals(db_json($row['budget_json']));
         $budget['pdfCreatedAt']=(new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid')))->format('Y-m-d');
         $contentJson=json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
         $budgetUpdate=db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');
