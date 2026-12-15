@@ -56,6 +56,15 @@ input,select,textarea{width:100%;border:1px solid #444a51;background:#121416;col
     <button id="portalReject" class="secondary">Rechazar presupuesto</button>
    </div>
   </div>
+  <div id="portalPaymentPanel" class="admin-card" style="margin-top:18px" hidden>
+   <h3>Factura y pago de la reserva</h3>
+   <p>Descargad la factura y realizad la transferencia. Después, adjuntad el justificante para que podamos comprobar el ingreso.</p>
+   <p id="portalInvoiceAmount" class="hint"></p>
+   <div class="detail-actions"><a id="portalInvoiceLink" class="secondary" target="_blank" rel="noopener" hidden>Ver factura de reserva en PDF</a></div>
+   <label for="portalProofFile" style="margin-top:12px">Justificante de transferencia (PDF, JPG o PNG · máximo 8 MB)</label>
+   <input id="portalProofFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+   <div class="detail-actions"><button id="portalUploadProof" class="primary" style="width:auto;margin:0">Enviar justificante</button><span id="portalProofUploadStatus" class="hint"></span></div>
+  </div>
   <div id="portalBillingPanel" class="admin-card" style="margin-top:18px" hidden>
    <h3>Datos de facturación para la reserva</h3>
    <p>La fecha sigue disponible. Completad los datos tal y como deben aparecer en la factura.</p>
@@ -749,15 +758,16 @@ function portalStatusMessage(status){
   'Fecha no disponible':'Lamentablemente no tenemos disponibilidad para la fecha solicitada. Muchas gracias por vuestro interés.',
   'Fecha no disponible tras aceptación':'Gracias por vuestra aceptación. Al volver a comprobar la agenda, la fecha ya no está disponible. Sentimos no poder acompañaros.',
   'Datos de facturación recibidos':'Hemos recibido vuestros datos de facturación. Los estamos revisando.',
-  'Factura de reserva enviada':'La factura de la reserva está disponible y queda pendiente completar el pago.',
-  'Justificante recibido':'Hemos recibido el justificante. Comprobaremos el ingreso y os confirmaremos la recepción de la reserva.',
+  'Factura de reserva enviada':'La factura de la reserva está disponible. Podéis descargarla y subir el justificante de la transferencia desde este espacio privado.',
+  'Justificante pendiente de corrección':'Necesitamos un justificante nuevo o una aclaración. Leed el correo que os hemos enviado y volved a adjuntarlo desde aquí.',
+  'Justificante recibido':'Hemos recibido el justificante. Comprobaremos el ingreso real en la cuenta y os confirmaremos el resultado.',
   'Reserva cobrada':'¡La reserva se ha recibido correctamente y la fecha está cerrada! En breve podréis continuar con la selección del repertorio.'
  };
  return messages[status]||'Podéis consultar aquí el estado actualizado de vuestra solicitud. Si necesitáis ayuda, responded al último correo que os hemos enviado.';
 }
 async function loadCouplePortal(token){
  $('portalActionStatus').textContent='Consultando vuestra solicitud…';
- $('portalQuoteActions').hidden=true;$('portalBudgetLink').hidden=true;$('portalValidity').hidden=true;
+ $('portalQuoteActions').hidden=true;$('portalBudgetLink').hidden=true;$('portalValidity').hidden=true;$('portalInvoiceLink').hidden=true;$('portalPaymentPanel').hidden=true;$('portalBillingPanel').hidden=true;
  const data=await api('/api/portal/summary?token='+encodeURIComponent(token));
  $('portalHeading').textContent='Área privada de '+(data.couple_name||'vuestra solicitud');
  $('portalRequestMeta').textContent='Solicitud #'+data.id+' · Boda: '+portalDate(data.wedding_date)+' · '+(data.venue||'Lugar pendiente');
@@ -774,6 +784,30 @@ async function loadCouplePortal(token){
   $('portalBudgetLink').href='/api/portal/budget.pdf?token='+encodeURIComponent(token);
  }
  $('portalBillingPanel').hidden=data.status!=='Disponibilidad confirmada';
+ if(data.invoice_sent&&data.has_invoice){
+  $('portalPaymentPanel').hidden=!data.can_upload_proof;
+  $('portalInvoiceLink').hidden=false;
+  $('portalInvoiceLink').href='/api/portal/reservation-invoice.pdf?token='+encodeURIComponent(token);
+  $('portalInvoiceAmount').textContent=data.invoice_number?'Factura nº '+data.invoice_number+' · Importe de la reserva: '+euro(Number(data.reservation_total)||0):'Importe de la reserva: '+euro(Number(data.reservation_total)||0);
+ }
+ $('portalUploadProof').onclick=async()=>{
+  const file=$('portalProofFile').files?.[0],info=$('portalProofUploadStatus'),btn=$('portalUploadProof');
+  if(!file){info.textContent='Seleccionad primero el justificante.';return;}
+  if(!['application/pdf','image/jpeg','image/png'].includes(file.type)){info.textContent='Solo se admiten archivos PDF, JPG o PNG.';return;}
+  if(file.size>8*1024*1024){info.textContent='El archivo supera el límite de 8 MB.';return;}
+  btn.disabled=true;info.textContent='Leyendo el archivo…';
+  const reader=new FileReader();
+  reader.onerror=()=>{btn.disabled=false;info.textContent='No se ha podido leer el archivo.';};
+  reader.onload=async()=>{
+   try{
+    const dataUrl=String(reader.result||'');const base64=dataUrl.includes(',')?dataUrl.split(',')[1]:'';
+    info.textContent='Subiendo el justificante a nuestro expediente…';
+    await api('/api/portal/payment-proof',{method:'POST',body:JSON.stringify({token,filename:file.name,mime_type:file.type,content_base64:base64})});
+    await loadCouplePortal(token);
+   }catch(e){btn.disabled=false;info.textContent=e.message;}
+  };
+  reader.readAsDataURL(file);
+ };
  if(!$('billingCountry').value)$('billingCountry').value='España';
  $('portalSaveBilling').onclick=async()=>{
   const billing={
