@@ -487,6 +487,79 @@ try {
         db_put_setting('mail_templates',$templates);out(['ok'=>true,'templates'=>$templates]);
     }
     if(preg_match('#^admin/settings/(texts|questions|prices|extras|invoice_details|repertoire|repertoire_settings)$#',$path,$m)&&$method==='PUT'){$v=$b['value']??null;if(!is_array($v))out(['error'=>'Configuración no válida'],400);db_put_setting('ui_'.$m[1],$v);out(['ok'=>true]);}
+    if(preg_match('#^admin/requests/(\\d+)/verify-reservation-payment$#',$path,$m)&&$method==='POST'){
+        $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        if((string)$row['status']!=='Justificante recibido')out(['error'=>'No hay un justificante pendiente de revisión para esta solicitud.'],409);
+        $proofId=(int)($b['proof_id']??0);$verified=filter_var($b['verified']??false,FILTER_VALIDATE_BOOLEAN);
+        $note=clean_s($b['note']??'',500);
+        $latest=db()->prepare('SELECT * FROM request_payment_proofs WHERE request_id=? ORDER BY uploaded_at DESC,id DESC LIMIT 1');
+        $latest->execute([$id]);$proof=$latest->fetch();
+        if(!$proof || (int)$proof['id']!==$proofId)out(['error'=>'El justificante seleccionado ya no es el más reciente. Actualiza la solicitud.'],409);
+        if((string)$proof['verification_status']!=='pending')out(['error'=>'Este justificante ya ha sido revisado.'],409);
+        $admin=(string)($_SESSION['admin']['email']??'');
+        if($verified){
+            $u=db()->prepare("UPDATE request_payment_proofs SET verification_status='verified',verified_at=UTC_TIMESTAMP(),verified_by=?,admin_note=? WHERE id=?");
+            $u->execute([$admin,$note,$proofId]);
+            lbdt_set_request_status($id,'Reserva cobrada','reservation_payment_verified','Administración ha comprobado que el importe de la reserva se ha recibido en la cuenta bancaria.',['proof_id'=>$proofId,'drive_file_id'=>$proof['drive_file_id']],'admin');
+            $updated=get_request_row($id)??$row;
+            $token=bin2hex(random_bytes(32));
+            $templates=get_email_templates();$tpl=$templates['reservation_confirmed_repertoire']??[];
+            $repertoireSettings=db_setting('ui_repertoire_settings',[])?:[];
+            $instructions=trim((string)($repertoireSettings['instructions']??'Acceded al espacio privado para seleccionar los temas de vuestra celebración.'));
+            $vars=['nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),
+                'lugar'=>$row['venue'],'numero_factura'=>$row['reservation_invoice_number']??'',
+                'enlace_portal'=>rtrim((string)cfg('app_url',''),'/').'/#portal='.$token,
+                'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/',
+                'indicaciones_repertorio'=>$instructions];
+            $subject=render_email_template((string)($tpl['subject']??'¡Reserva confirmada! · La Banda del Titanic'),$vars);
+            $body=render_email_template((string)($tpl['body']??'Hola {{nombre_pareja}}, hemos recibido correctamente la reserva. Podéis seleccionar el repertorio aquí: {{enlace_portal}}. {{indicaciones_repertorio}}'),$vars);
+            $sent=false;
+            try{$sent=smtp_send_message((string)$row['email'],$subject,$body,(string)cfg('admin_email',cfg('mail_to','')));}
+            catch(Throwable $e){error_log('Reservation paid confirmation email request '.$id.': '.$e->getMessage());}
+            if($sent){
+                $tokenUpdate=db()->prepare('UPDATE requests SET portal_token_hash=?,portal_token_created_at=UTC_TIMESTAMP() WHERE id=?');
+                $tokenUpdate->execute([hash('sha256',$token),$id]);
+                $mailDrive=lbdt_archive_portal_email($updated,'Correo-reserva-confirmada-y-repertorio.txt',$subject,$body);
+                $emailId=lbdt_record_email($id,'reservation_confirmed_repertoire',(string)$row['email'],$subject,$body,$mailDrive,null,'Sistema');
+                request_event($id,'reservation_confirmation_email_sent','Confirmación de cobro y acceso al selector de repertorio enviados a la pareja.',['email_id'=>$emailId,'drive_file_id'=>$mailDrive],'Sistema');
+            }else{
+                request_event($id,'reservation_confirmation_email_pending','El cobro está verificado y la fecha está cerrada, pero no se pudo enviar el correo de confirmación y repertorio. Requiere reenvío.',['recipient'=>$row['email']],'Sistema');
+            }
+            $proof['verification_status']='verified';$proof['verified_at']=gmdate('Y-m-d H:i:s');$proof['verified_by']=$admin;$proof['admin_note']=$note;
+            try{google_sync_payment_proof($proof,$updated);}catch(Throwable $e){error_log('Sheets proof verification sync request '.$id.': '.$e->getMessage());}
+            try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets reservation paid status sync request '.$id.': '.$e->getMessage());}
+            out(['ok'=>true,'status'=>'Reserva cobrada','confirmationEmailSent'=>$sent]);
+        }
+        if($note==='')$note='Necesitamos un justificante más claro o completo para poder verificar el ingreso.';
+        $u=db()->prepare("UPDATE request_payment_proofs SET verification_status='rejected',verified_at=UTC_TIMESTAMP(),verified_by=?,admin_note=? WHERE id=?");
+        $u->execute([$admin,$note,$proofId]);
+        lbdt_set_request_status($id,'Justificante pendiente de corrección','payment_proof_rejected','Administración ha solicitado un nuevo justificante o una aclaración.',['proof_id'=>$proofId,'note'=>$note],'admin');
+        $updated=get_request_row($id)??$row;
+        $token=bin2hex(random_bytes(32));
+        $templates=get_email_templates();$tpl=$templates['payment_proof_rejected_to_couple']??[];
+        $vars=['nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),
+            'motivo'=>$note,'enlace_portal'=>rtrim((string)cfg('app_url',''),'/').'/#portal='.$token,
+            'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/'];
+        $subject=render_email_template((string)($tpl['subject']??'Necesitamos revisar el justificante de la reserva'),$vars);
+        $body=render_email_template((string)($tpl['body']??'Hola {{nombre_pareja}}, necesitamos un nuevo justificante: {{motivo}}. Subidlo desde aquí: {{enlace_portal}}'),$vars);
+        $sent=false;
+        try{$sent=smtp_send_message((string)$row['email'],$subject,$body,(string)cfg('admin_email',cfg('mail_to','')));}
+        catch(Throwable $e){error_log('Reservation proof correction email request '.$id.': '.$e->getMessage());}
+        if($sent){
+            $tokenUpdate=db()->prepare('UPDATE requests SET portal_token_hash=?,portal_token_created_at=UTC_TIMESTAMP() WHERE id=?');
+            $tokenUpdate->execute([hash('sha256',$token),$id]);
+            $mailDrive=lbdt_archive_portal_email($updated,'Correo-nuevo-justificante-solicitado.txt',$subject,$body);
+            $emailId=lbdt_record_email($id,'payment_proof_rejected_to_couple',(string)$row['email'],$subject,$body,$mailDrive,null,'Sistema');
+            request_event($id,'payment_proof_correction_email_sent','Petición de nuevo justificante enviada a la pareja.',['email_id'=>$emailId,'drive_file_id'=>$mailDrive],'Sistema');
+        }else{
+            request_event($id,'payment_proof_correction_email_pending','No se pudo enviar la petición de nuevo justificante a la pareja.',['recipient'=>$row['email']],'Sistema');
+        }
+        $proof['verification_status']='rejected';$proof['verified_at']=gmdate('Y-m-d H:i:s');$proof['verified_by']=$admin;$proof['admin_note']=$note;
+        try{google_sync_payment_proof($proof,$updated);}catch(Throwable $e){error_log('Sheets proof rejection sync request '.$id.': '.$e->getMessage());}
+        try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets proof correction status sync request '.$id.': '.$e->getMessage());}
+        out(['ok'=>true,'status'=>'Justificante pendiente de corrección','emailSent'=>$sent]);
+    }
+
     if(preg_match('#^admin/requests/(\d+)/availability/(initial-yes|initial-no)$#',$path,$m)&&$method==='POST'){
         $id=(int)$m[1];$action=$m[2];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
         $allowedInitial=['Pendiente','Solicitud recibida','En revisión','En preparación','Presupuesto preparado'];
