@@ -46,3 +46,25 @@ CREATE TABLE IF NOT EXISTS request_song_selections (
   CONSTRAINT fk_song_selections_request
     FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Ampliar el campo para los nuevos nombres de estado.
+ALTER TABLE requests MODIFY status VARCHAR(60) NOT NULL DEFAULT 'Solicitud recibida';
+
+-- Recuperar la fecha real de envío para los presupuestos enviados antes de esta migración.
+UPDATE requests r
+SET r.quote_sent_at = (
+  SELECT MAX(e.sent_at)
+  FROM request_emails e
+  WHERE e.request_id = r.id
+    AND e.template_key = 'budget_to_couple'
+    AND e.send_status = 'sent'
+)
+WHERE r.status = 'Presupuesto enviado'
+  AND r.quote_sent_at IS NULL;
+
+-- Establecer los vencimientos de los presupuestos ya enviados sin reiniciar su antigüedad.
+UPDATE requests
+SET quote_expires_at = DATE_ADD(quote_sent_at, INTERVAL 30 DAY),
+    quote_followup_at = DATE_ADD(quote_sent_at, INTERVAL 90 DAY)
+WHERE quote_sent_at IS NOT NULL
+  AND (quote_expires_at IS NULL OR quote_followup_at IS NULL);
