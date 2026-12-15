@@ -843,7 +843,7 @@ async function loadCouplePortal(token){
   const file=$('portalProofFile').files?.[0],info=$('portalProofUploadStatus'),btn=$('portalUploadProof');
   if(!file){info.textContent='Seleccionad primero el justificante.';return;}
   if(!['application/pdf','image/jpeg','image/png'].includes(file.type)){info.textContent='Solo se admiten archivos PDF, JPG o PNG.';return;}
-  if(file.size>8*1024*1024){info.textContent='El archivo supera el límite de 8 MB.';return;}
+  if(file.size>5*1024*1024){info.textContent='El archivo supera el límite de 5 MB.';return;}
   btn.disabled=true;info.textContent='Leyendo el archivo…';
   const reader=new FileReader();
   reader.onerror=()=>{btn.disabled=false;info.textContent='No se ha podido leer el archivo.';};
