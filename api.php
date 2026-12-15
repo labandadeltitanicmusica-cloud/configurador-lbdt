@@ -517,6 +517,14 @@ try {
         if(!empty($row['reservation_invoice_number']) && (string)$row['reservation_invoice_number']!==$number)out(['error'=>'Esta solicitud ya tiene un número de factura asignado. No se puede cambiar desde aquí.'],409);
         $amounts=lbdt_reservation_amounts($budget);
         if($amounts['reservation_total']<=0)out(['error'=>'El importe de la reserva calculado es cero. Revisa primero el presupuesto.'],409);
+        $prior=db()->prepare("SELECT * FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");
+        $prior->execute([$id]);$existingDoc=$prior->fetch();
+        if($existingDoc){
+            $existingInvoice=db_json($existingDoc['content_json']);
+            if((string)($existingInvoice['invoice_number']??'')===$number){
+                out(['ok'=>true,'invoiceNumber'=>$number,'version'=>(int)$existingDoc['version_no'],'documentId'=>(int)$existingDoc['id'],'filename'=>$existingDoc['filename'],'driveSaved'=>(bool)$existingDoc['drive_file_id'],'pdfUrl'=>'/api/admin/requests/'.$id.'/reservation-invoice.pdf?version='.(int)$existingDoc['version_no'],'amounts'=>$amounts,'alreadyGenerated'=>true]);
+            }
+        }
         $invoiceData=[
             'invoice_number'=>$number,
             'issue_date'=>(new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid')))->format('d/m/Y'),
@@ -538,6 +546,9 @@ try {
         $documentId=(int)db()->lastInsertId();
         $u=db()->prepare('UPDATE requests SET reservation_invoice_number=? WHERE id=?');$u->execute([$number,$id]);
         request_event($id,'reservation_invoice_generated','Factura de reserva generada · nº '.$number.' · versión '.$version,['version'=>$version,'document_id'=>$documentId,'drive_file_id'=>$driveId,'amounts'=>$amounts]);
+        $updated=get_request_row($id)??$row;
+        try{google_sync_invoice_record(['id'=>$documentId,'version_no'=>$version,'drive_file_id'=>$driveId,'sheet_row'=>null],$updated,$invoiceData,'Preparada');}
+        catch(Throwable $e){error_log('Sheets invoice sync request '.$id.': '.$e->getMessage());}
         out(['ok'=>true,'invoiceNumber'=>$number,'version'=>$version,'documentId'=>$documentId,'filename'=>$filename,'driveSaved'=>(bool)$driveId,'pdfUrl'=>'/api/admin/requests/'.$id.'/reservation-invoice.pdf?version='.$version,'amounts'=>$amounts]);
     }
     if(preg_match('#^admin/requests/(\\d+)/send-reservation-invoice$#',$path,$m)&&$method==='POST'){
@@ -566,7 +577,10 @@ try {
         $emailId=lbdt_record_email($id,'reservation_invoice_to_couple',(string)$row['email'],$subject,$body,$driveMailId,(int)$doc['id'],(string)($_SESSION['admin']['email']??''));
         lbdt_set_request_status($id,'Factura de reserva enviada','reservation_invoice_sent','Factura de reserva enviada a la pareja.',['invoice_number'=>$invoiceData['invoice_number']??'','document_version'=>(int)$doc['version_no'],'email_id'=>$emailId,'drive_file_id'=>$driveMailId],'admin');
         $u=db()->prepare('UPDATE requests SET reservation_invoice_sent_at=UTC_TIMESTAMP() WHERE id=?');$u->execute([$id]);
-        $updated=get_request_row($id);if($updated){try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets invoice send sync request '.$id.': '.$e->getMessage());}}
+        $updated=get_request_row($id);if($updated){
+            try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets invoice send sync request '.$id.': '.$e->getMessage());}
+            try{google_sync_invoice_record($doc,$updated,$invoiceData,'Enviada');}catch(Throwable $e){error_log('Sheets invoice sent sync request '.$id.': '.$e->getMessage());}
+        }
         out(['ok'=>true,'sent'=>true,'status'=>'Factura de reserva enviada','driveEmailSaved'=>(bool)$driveMailId]);
     }
     if(preg_match('#^admin/requests/(\\d+)/reservation-invoice.pdf$#',$path,$m)&&$method==='GET'){
