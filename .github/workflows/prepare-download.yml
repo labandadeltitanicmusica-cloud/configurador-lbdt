@@ -1,4 +1,4 @@
-name: Validar y preparar actualización · Extras con importes
+name: Validar y preparar gran actualización · Flujo de reserva
 
 on:
   push:
@@ -7,9 +7,11 @@ on:
       - "index.html"
       - "api.php"
       - "inc/pdf.php"
+      - "inc/invoice.php"
       - "inc/mail.php"
       - "inc/google.php"
-      - "sql/migrations/001_phase1_budget_workflow.sql"
+      - "sql/migrations/002_reservation_workflow.sql"
+      - "docs/flujo-reserva-v1.md"
   workflow_dispatch:
 
 permissions:
@@ -29,6 +31,7 @@ jobs:
         run: |
           php -l api.php
           php -l inc/pdf.php
+          php -l inc/invoice.php
           php -l inc/mail.php
           php -l inc/google.php
       - name: Validar sintaxis JavaScript del configurador
@@ -37,13 +40,13 @@ jobs:
           from pathlib import Path
           import re
           html = Path("index.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script\b[^>]*>(.*?)</script\s*>", html, flags=re.I | re.S)
+          scripts = re.findall(r"<script\\b[^>]*>(.*?)</script\\s*>", html, flags=re.I | re.S)
           if not scripts:
               raise SystemExit("No se ha encontrado el bloque JavaScript del configurador.")
-          Path("/tmp/configurador.js").write_text("\n".join(scripts), encoding="utf-8")
+          Path("/tmp/configurador.js").write_text("\\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/configurador.js
-      - name: Comprobar generación del PDF de propuesta
+      - name: Comprobar PDF de presupuesto v7 y vigencia
         run: |
           php -r '
           function db_setting($key, $default=null) {
@@ -51,12 +54,45 @@ jobs:
               return $default;
           }
           require "inc/pdf.php";
-          $request = ["id" => 17, "couple_name" => "Laura y Marcos", "wedding_date" => "2027-09-18", "venue" => "Finca de prueba, Madrid, España", "performance" => "Cóctel", "intervention_time" => "18:30", "distance_km" => 42.5, "guests" => 180, "space_type" => "Exterior con Plan B interior", "form_json" => json_encode(["Extras seleccionados"=>"Photo Booth, Letras LED"])];
-          $budget = ["band" => 2000, "sound" => 600, "travel" => 51, "log" => 100, "diet" => 150, "hotel" => 0, "extras" => 450, "extra_items" => [["name"=>"Photo Booth","price"=>200],["name"=>"Letras LED","price"=>250]], "discount" => 200, "vatRate" => 21, "depositRate" => 20, "km" => 42.5];
-          $pdf = make_budget_pdf($request, $budget);
-          if (substr($pdf, 0, 8) !== "%PDF-1.4" || strpos($pdf, "%%EOF") === false || strpos($pdf, "RESERVA") === false || strpos($pdf, "IMPORTE") === false || strpos($pdf, "hola@labandadeltitanic.com") === false || strpos($pdf, "/Contents 7 0 R") === false || strpos($pdf, "/Info 6 0 R") === false || strpos($pdf, "/Title (Presupuesto para Laura y Marcos - 18 de septiembre de 2027)") === false || strpos($pdf, "Photo Booth") === false || strpos($pdf, "Letras LED") === false || strpos($pdf, "200,00") === false || strpos($pdf, "250,00") === false || strpos($pdf, "180 invitados") === false || strpos($pdf, "Exterior") === false) { fwrite(STDERR, "El PDF de prueba no es válido o le falta contenido."); exit(1); }
-          echo "PDF de propuesta generado correctamente con desglose y precios de extras.";
+          $request = ["id"=>17,"couple_name"=>"Laura y Marcos","wedding_date"=>"2027-09-18","venue"=>"Finca de prueba, Madrid, España","performance"=>"Cóctel","intervention_time"=>"18:30","distance_km"=>42.5,"guests"=>180,"space_type"=>"Exterior con Plan B interior","form_json"=>json_encode(["Extras seleccionados"=>"Photo Booth, Letras LED"])];
+          $budget = ["band"=>2000,"sound"=>600,"travel"=>51,"log"=>100,"diet"=>150,"hotel"=>0,"extras"=>450,"extra_items"=>[["name"=>"Photo Booth","price"=>200],["name"=>"Letras LED","price"=>250]],"discount"=>200,"vatRate"=>21,"depositRate"=>20,"km"=>42.5,"pdfCreatedAt"=>"2026-12-15"];
+          $pdf = make_budget_pdf($request,$budget);
+          $validity = iconv("UTF-8","Windows-1252//TRANSLIT//IGNORE","Este presupuesto tiene una duración de 30 días desde su emisión.");
+          if (substr($pdf,0,8)!="%PDF-1.4" || strpos($pdf,"%%EOF")===false || strpos($pdf,"RESERVA")===false || strpos($pdf,"IMPORTE")===false || strpos($pdf,"hola@labandadeltitanic.com")===false || strpos($pdf,"Photo Booth")===false || strpos($pdf,"Letras LED")===false || strpos($pdf,"200,00")===false || strpos($pdf,"250,00")===false || strpos($pdf,"180 invitados")===false || strpos($pdf,"Exterior")===false || strpos($pdf,"15/12/2026")===false || strpos($pdf,$validity)===false || strpos(strtolower($pdf),"anticipo")!==false) {
+              fwrite(STDERR,"El PDF de presupuesto no cumple el diseño v7 o le falta fecha, vigencia o desglose de extras."); exit(1);
+          }
+          echo "PDF de presupuesto v7, extras con precio, fecha de elaboración y vigencia de 30 días: correcto.";
           '
+      - name: Comprobar PDF de factura de reserva
+        run: |
+          php -r '
+          require "inc/invoice.php";
+          $request=["id"=>17,"couple_name"=>"Laura y Marcos","wedding_date"=>"2027-09-18","venue"=>"Finca de prueba, Madrid, España"];
+          $invoice=["invoice_number"=>"2027-001","issue_date"=>"15/12/2026","issuer"=>["legal_name"=>"Empresa de prueba","tax_id"=>"B12345678","address"=>"Calle Mayor 1","postcode"=>"28001","city"=>"Madrid","province"=>"Madrid","country"=>"España","email"=>"hola@labandadeltitanic.com","iban"=>"ES1200000000000000000000"],"recipient"=>["legal_name"=>"Laura y Marcos","tax_id"=>"12345678Z","address"=>"Calle del Sol 1","postcode"=>"28002","city"=>"Madrid","province"=>"Madrid","country"=>"España"],"reservation_rate"=>20,"vat_rate"=>21,"reservation_base"=>200,"reservation_vat"=>42,"reservation_total"=>242];
+          $pdf=make_reservation_invoice_pdf($request,$invoice);
+          if(substr($pdf,0,8)!="%PDF-1.4" || strpos($pdf,"%%EOF")===false || strpos($pdf,"FACTURA")===false || strpos($pdf,"2027-001")===false || strpos($pdf,"200,00")===false || strpos($pdf,"42,00")===false || strpos($pdf,"242,00")===false || strpos($pdf,"IBAN: ES12")===false) {
+              fwrite(STDERR,"El PDF de factura de reserva no se ha generado correctamente."); exit(1);
+          }
+          echo "PDF de factura de reserva: correcto.";
+          '
+      - name: Comprobar migración aditiva del flujo
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          sql = Path("sql/migrations/002_reservation_workflow.sql").read_text(encoding="utf-8")
+          required = [
+              "portal_token_hash", "quote_expires_at", "quote_followup_at",
+              "availability_final", "billing_json", "reservation_invoice_number",
+              "request_payment_proofs", "request_song_selections",
+              "customer_action_pending", "INTERVAL 30 DAY", "INTERVAL 90 DAY"
+          ]
+          missing = [term for term in required if term not in sql]
+          if missing:
+              raise SystemExit("Faltan elementos en la migración 002: " + ", ".join(missing))
+          if "DROP TABLE" in sql.upper() or "TRUNCATE " in sql.upper():
+              raise SystemExit("La migración contiene una operación destructiva.")
+          print("Migración 002 aditiva comprobada.")
+          PY
 
   package:
     needs: lint
@@ -66,39 +102,69 @@ jobs:
         uses: actions/checkout@v4
       - name: Preparar archivos para Hostinger
         run: |
-          mkdir -p entrega/inc
+          mkdir -p entrega/inc entrega/sql/migrations entrega/docs
           cp index.html entrega/
           cp api.php entrega/
           cp inc/pdf.php entrega/inc/
+          cp inc/invoice.php entrega/inc/
+          cp inc/mail.php entrega/inc/
+          cp inc/google.php entrega/inc/
+          cp sql/migrations/002_reservation_workflow.sql entrega/sql/migrations/
+          cp docs/flujo-reserva-v1.md entrega/docs/
           cat > entrega/LEEME.txt <<'EOF'
-          LA BANDA DEL TITANIC · EXTRAS CON PRECIOS EN FORMULARIO, ADMIN Y PDF
+          LA BANDA DEL TITANIC · GRAN ACTUALIZACIÓN DEL FLUJO DE RESERVA
 
-          Esta actualización contiene únicamente:
+          CONTENIDO QUE SE SUSTITUYE O AÑADE
           - index.html
           - api.php
           - inc/pdf.php
+          - inc/invoice.php (archivo nuevo)
+          - inc/mail.php (plantillas nuevas; el transporte SMTP se conserva)
+          - inc/google.php (sincronización con las hojas existentes)
+          - sql/migrations/002_reservation_workflow.sql (migración de base de datos)
+          - docs/flujo-reserva-v1.md (documentación del flujo)
 
-          Antes de subirlos, haz una copia de seguridad de los tres archivos.
+          ANTES DE INSTALAR
+          1. Haz copia de seguridad de index.html, api.php y de los archivos indicados de inc/.
+          2. Haz una copia de seguridad de la base de datos MySQL.
+          3. Comprueba que sigues teniendo acceso al Google Drive y Google Sheets actuales.
 
-          SUSTITUCIÓN EN HOSTINGER
-          - index.html -> carpeta raíz del configurador
-          - api.php -> carpeta raíz del configurador
-          - inc/pdf.php -> carpeta inc del configurador
+          INSTALACIÓN DE ARCHIVOS EN HOSTINGER
+          Extrae el ZIP en la raíz del configurador y permite sustituir únicamente:
+          - index.html y api.php en la raíz.
+          - pdf.php, invoice.php, mail.php y google.php dentro de inc/.
+          No se incluye configuración privada.
 
-          NO IMPORTES SQL.
-          NO SUSTITUYAS inc/mail.php, inc/google.php, config.php,
-          config.local.php, .htaccess ni credenciales.
+          MIGRACIÓN SQL (OBLIGATORIA UNA SOLA VEZ)
+          - En phpMyAdmin ejecuta sql/migrations/002_reservation_workflow.sql UNA sola vez.
+          - La migración 001 ya se importó anteriormente: NO la vuelvas a importar.
+          - La migración 002 añade columnas y tablas; no elimina solicitudes, documentos, correos ni historial.
+          - No la ejecutes por segunda vez porque los ALTER TABLE no están diseñados para repetirse.
 
-          Las solicitudes nuevas guardan una copia del nombre y precio de cada
-          extra seleccionado. El área personal y el PDF muestran el desglose
-          y sus importes. Para solicitudes anteriores se recuperan los precios
-          de la configuración actual de Extras cuando es posible.
+          ARCHIVOS QUE NO DEBES SUSTITUIR
+          - config.php
+          - config.local.php
+          - .htaccess
+          - credenciales, claves API, contraseñas o tokens OAuth.
+          Mantén los identificadores actuales de Google Drive y Google Sheets.
+          No crees una nueva carpeta raíz de Drive ni una hoja de cálculo nueva.
+
+          DESPUÉS DE INSTALAR
+          - Comprueba https://configurador.labandadeltitanic.com/api/health (ok:true y db:true).
+          - Completa una vez los datos fiscales del emisor en Área personal > Facturación antes de emitir facturas.
+          - Revisa que la conexión de Google siga activa.
+          - Prueba el flujo con solicitudes de prueba antes de usarlo con parejas reales.
+          - La fecha solo pasa a verde cuando administración verifica el ingreso real; subir un justificante no confirma el cobro.
+
+          IMPORTANTE
+          Este paquete no modifica config.php ni config.local.php, y no envía automáticamente recordatorios de caducidad.
+          La validez del presupuesto empieza al enviarse el correo con PDF.
           EOF
-      - name: Crear ZIP
-        run: cd entrega && zip -r ../actualizacion-extras-y-precios.zip .
+      - name: Crear ZIP de actualización
+        run: cd entrega && zip -r ../gran-actualizacion-flujo-reserva-hostinger.zip .
       - name: Publicar ZIP descargable
         uses: actions/upload-artifact@v4
         with:
-          name: actualizacion-extras-y-precios
-          path: actualizacion-extras-y-precios.zip
+          name: gran-actualizacion-flujo-reserva
+          path: gran-actualizacion-flujo-reserva-hostinger.zip
           retention-days: 14
