@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS request_song_selections (
   request_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
   selections_json JSON NOT NULL,
   submitted_at DATETIME NULL,
+  sheet_row INT NULL,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_song_selections_request
     FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE CASCADE
