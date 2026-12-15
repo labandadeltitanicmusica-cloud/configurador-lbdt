@@ -460,7 +460,7 @@ try {
         if(!isset($allowed[$mime]))out(['error'=>'Solo se admiten archivos PDF, JPG o PNG.'],400);
         $encoded=(string)($b['content_base64']??'');$content=base64_decode($encoded,true);
         if($content===false || $content==='')out(['error'=>'El archivo no se ha podido leer.'],400);
-        $size=strlen($content);if($size>8*1024*1024)out(['error'=>'El archivo supera el límite de 8 MB.'],413);
+        $size=strlen($content);if($size>5*1024*1024)out(['error'=>'El archivo supera el límite de 5 MB.'],413);
         $valid=$mime==='application/pdf'?str_starts_with($content,'%PDF-'):($mime==='image/png'?substr($content,0,8)==="\x89PNG\r\n\x1a\n":substr($content,0,3)==="\xFF\xD8\xFF");
         if(!$valid)out(['error'=>'El contenido del archivo no coincide con su formato.'],400);
         $originalName=clean_s($b['filename']??('justificante.'.$allowed[$mime]),255);
@@ -764,18 +764,6 @@ try {
         $existing->execute([$number,$id]);if($existing->fetch())out(['error'=>'Ese número de factura ya está asignado a otra solicitud.'],409);
         $amounts=lbdt_reservation_amounts($budget);
         if($amounts['reservation_total']<=0)out(['error'=>'El importe de la reserva calculado es cero. Revisa primero el presupuesto.'],409);
-        $prior=db()->prepare("SELECT * FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");
-        $prior->execute([$id]);$existingDoc=$prior->fetch();
-        if($existingDoc){
-            $existingInvoice=db_json($existingDoc['content_json']);
-            if((string)($existingInvoice['invoice_number']??'')!==$number){
-                try{google_sync_invoice_record($existingDoc,$row,$existingInvoice,'Sustituida antes del envío');}
-                catch(Throwable $e){error_log('Sheets superseded invoice sync request '.$id.': '.$e->getMessage());}
-            }
-            if((string)($existingInvoice['invoice_number']??'')===$number){
-                out(['ok'=>true,'invoiceNumber'=>$number,'version'=>(int)$existingDoc['version_no'],'documentId'=>(int)$existingDoc['id'],'filename'=>$existingDoc['filename'],'driveSaved'=>(bool)$existingDoc['drive_file_id'],'pdfUrl'=>'/api/admin/requests/'.$id.'/reservation-invoice.pdf?version='.(int)$existingDoc['version_no'],'amounts'=>$amounts,'alreadyGenerated'=>true]);
-            }
-        }
         $invoiceData=[
             'invoice_number'=>$number,
             'issue_date'=>(new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid')))->format('d/m/Y'),
@@ -784,12 +772,28 @@ try {
             'reservation_base'=>$amounts['reservation_base'],'reservation_vat'=>$amounts['reservation_vat'],'reservation_total'=>$amounts['reservation_total'],
             'budget_base'=>(float)($budget['base']??0),'budget_total'=>(float)($budget['total']??0)
         ];
+        $candidateJson=json_encode($invoiceData,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+        $candidateHash=hash('sha256',$candidateJson);
+        $prior=db()->prepare("SELECT * FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");
+        $prior->execute([$id]);$existingDoc=$prior->fetch();
+        if($existingDoc){
+            $existingInvoice=db_json($existingDoc['content_json']);
+            $sameNumber=(string)($existingInvoice['invoice_number']??'')===$number;
+            $sameContent=hash_equals((string)$existingDoc['content_hash'],$candidateHash);
+            if($sameNumber && $sameContent){
+                out(['ok'=>true,'invoiceNumber'=>$number,'version'=>(int)$existingDoc['version_no'],'documentId'=>(int)$existingDoc['id'],'filename'=>$existingDoc['filename'],'driveSaved'=>(bool)$existingDoc['drive_file_id'],'pdfUrl'=>'/api/admin/requests/'.$id.'/reservation-invoice.pdf?version='.(int)$existingDoc['version_no'],'amounts'=>$amounts,'alreadyGenerated'=>true]);
+            }
+            try{google_sync_invoice_record($existingDoc,$row,$existingInvoice,'Sustituida antes del envío');}
+            catch(Throwable $e){error_log('Sheets superseded invoice sync request '.$id.': '.$e->getMessage());}
+        }
         $pdf=make_reservation_invoice_pdf($row,$invoiceData);$fileHash=hash('sha256',$pdf);
         $contentJson=json_encode($invoiceData,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
         $contentHash=hash('sha256',$contentJson);
         $q=db()->prepare("SELECT COALESCE(MAX(version_no),0)+1 AS next_version FROM request_documents WHERE request_id=? AND document_type='reservation_invoice'");
         $q->execute([$id]);$version=(int)$q->fetchColumn();
-        $filename=lbdt_invoice_pdf_filename($number);$driveId=null;
+        $filename=lbdt_invoice_pdf_filename($number);
+        if($version>1)$filename=substr($filename,0,-4).'-v'.$version.'.pdf';
+        $driveId=null;
         try{$folder=google_ensure_request_folder($row);if($folder)$driveId=google_upload_pdf($folder,$filename,$pdf);}
         catch(Throwable $e){error_log('Reservation invoice Drive upload request '.$id.': '.$e->getMessage());}
         $ins=db()->prepare("INSERT INTO request_documents(request_id,document_type,version_no,filename,drive_file_id,content_json,content_hash,file_hash,created_by) VALUES(?,'reservation_invoice',?,?,?,?,?,?,?)");
