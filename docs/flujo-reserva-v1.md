@@ -68,6 +68,20 @@ E. Confirmación verde y selector de repertorio (requiere incorporar catálogo r
 F. Factura de reserva PDF en iteración posterior.
 G. Empaquetado Hostinger y pruebas de restauración/instalación.
 
+
+## Google Drive y Google Sheets: continuidad y archivo
+- Se reutilizarán la conexión OAuth, carpeta raíz de Drive, hoja de cálculo y carpetas por solicitud que ya existen. No se volverán a crear recursos ni se sustituirán identificadores.
+- Cada solicitud conservará su carpeta individual existente con nombre basado en fecha y pareja. Dentro se archivarán versiones del presupuesto, copia de cada correo enviado, datos/documentos de facturación, PDF de factura, justificante de pago, repertorio y documentos de cierre.
+- Los nombres de archivo llevarán tipo de documento, número de solicitud y versión cuando corresponda. Las operaciones deben ser idempotentes: al reintentar un envío o sincronización no se crearán copias duplicadas.
+- Se actualizarán las pestañas ya previstas en la hoja existente: Solicitudes, Presupuestos, Reservas, Pagos, Facturas y Configuración. Se conservarán el ID de la hoja y las filas actuales; cualquier ampliación de columnas se hará sin borrar información ni reconstruir la hoja.
+- El historial de acciones y correos de MySQL será la fuente operativa; Drive será el archivo de documentos y copias de comunicaciones; Sheets ofrecerá una vista de seguimiento y organización. Se mantendrá la sincronización de estado, fechas y enlaces/identificadores.
+
+## Limpieza de comunicaciones de prueba actuales
+- El usuario ha autorizado eliminar los correos de prueba asociados a las dos solicitudes que actualmente existen.
+- El alcance será borrar únicamente los registros de comunicaciones de prueba de esas dos solicitudes en el historial interno (`request_emails`) y sus copias archivadas en las carpetas correspondientes de Drive, cuando se identifiquen de forma inequívoca.
+- No se eliminarán las dos solicitudes, presupuestos ni sus datos, ni se alterarán otras carpetas/archivos/filas de Sheets.
+- Esta limpieza no puede retirar mensajes ya entregados de buzones de correo externos. La eliminación de registros internos y copias de Drive se ejecutará mediante una operación controlada con los IDs de las dos solicitudes, antes de publicar la actualización; no se asumirán ni inventarán IDs.
+
 ## Criterios de aceptación
 - Los precios y extras históricos no se recalculan con precios nuevos cuando existen instantáneas de la solicitud.
 - El presupuesto conserva una sola página A4 y el estilo v7.
