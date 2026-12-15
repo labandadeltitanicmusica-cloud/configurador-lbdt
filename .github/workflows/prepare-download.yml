@@ -1,4 +1,4 @@
-name: Validar y preparar actualización · Precios de extras
+name: Validar y preparar actualización · Extras con importes
 
 on:
   push:
@@ -52,10 +52,10 @@ jobs:
           }
           require "inc/pdf.php";
           $request = ["id" => 17, "couple_name" => "Laura y Marcos", "wedding_date" => "2027-09-18", "venue" => "Finca de prueba, Madrid, España", "performance" => "Cóctel", "intervention_time" => "18:30", "distance_km" => 42.5, "guests" => 180, "space_type" => "Exterior con Plan B interior", "form_json" => json_encode(["Extras seleccionados"=>"Photo Booth, Letras LED"])];
-          $budget = ["band" => 2000, "sound" => 600, "travel" => 51, "log" => 100, "diet" => 150, "hotel" => 0, "extras" => 450, "discount" => 200, "vatRate" => 21, "depositRate" => 20, "km" => 42.5];
+          $budget = ["band" => 2000, "sound" => 600, "travel" => 51, "log" => 100, "diet" => 150, "hotel" => 0, "extras" => 450, "extra_items" => [["name"=>"Photo Booth","price"=>200],["name"=>"Letras LED","price"=>250]], "discount" => 200, "vatRate" => 21, "depositRate" => 20, "km" => 42.5];
           $pdf = make_budget_pdf($request, $budget);
-          if (substr($pdf, 0, 8) !== "%PDF-1.4" || strpos($pdf, "%%EOF") === false || strpos($pdf, "RESERVA") === false || strpos($pdf, "IMPORTE") === false || strpos($pdf, "hola@labandadeltitanic.com") === false || strpos($pdf, "/Contents 7 0 R") === false || strpos($pdf, "/Info 6 0 R") === false || strpos($pdf, "/Title (Presupuesto para Laura y Marcos - 18 de septiembre de 2027)") === false || strpos($pdf, "Photo Booth") === false || strpos($pdf, "Letras LED") === false || strpos($pdf, "180 invitados") === false || strpos($pdf, "Exterior") === false) { fwrite(STDERR, "El PDF de prueba no es válido o le falta contenido."); exit(1); }
-          echo "PDF de propuesta generado correctamente con título, datos de sonido y desglose de extras.";
+          if (substr($pdf, 0, 8) !== "%PDF-1.4" || strpos($pdf, "%%EOF") === false || strpos($pdf, "RESERVA") === false || strpos($pdf, "IMPORTE") === false || strpos($pdf, "hola@labandadeltitanic.com") === false || strpos($pdf, "/Contents 7 0 R") === false || strpos($pdf, "/Info 6 0 R") === false || strpos($pdf, "/Title (Presupuesto para Laura y Marcos - 18 de septiembre de 2027)") === false || strpos($pdf, "Photo Booth") === false || strpos($pdf, "Letras LED") === false || strpos($pdf, "200,00") === false || strpos($pdf, "250,00") === false || strpos($pdf, "180 invitados") === false || strpos($pdf, "Exterior") === false) { fwrite(STDERR, "El PDF de prueba no es válido o le falta contenido."); exit(1); }
+          echo "PDF de propuesta generado correctamente con desglose y precios de extras.";
           '
 
   package:
@@ -66,32 +66,39 @@ jobs:
         uses: actions/checkout@v4
       - name: Preparar archivos para Hostinger
         run: |
-          mkdir -p entrega
+          mkdir -p entrega/inc
           cp index.html entrega/
+          cp api.php entrega/
+          cp inc/pdf.php entrega/inc/
           cat > entrega/LEEME.txt <<'EOF'
-          LA BANDA DEL TITANIC · PRECIOS DE EXTRAS EN EL FORMULARIO
+          LA BANDA DEL TITANIC · EXTRAS CON PRECIOS EN FORMULARIO, ADMIN Y PDF
 
           Esta actualización contiene únicamente:
           - index.html
+          - api.php
+          - inc/pdf.php
 
-          Antes de subirlo, haz una copia de seguridad del index.html actual.
+          Antes de subirlos, haz una copia de seguridad de los tres archivos.
 
           SUSTITUCIÓN EN HOSTINGER
           - index.html -> carpeta raíz del configurador
+          - api.php -> carpeta raíz del configurador
+          - inc/pdf.php -> carpeta inc del configurador
 
           NO IMPORTES SQL.
-          NO SUSTITUYAS api.php, inc/pdf.php, inc/mail.php, inc/google.php,
-          config.php, config.local.php, .htaccess ni credenciales.
+          NO SUSTITUYAS inc/mail.php, inc/google.php, config.php,
+          config.local.php, .htaccess ni credenciales.
 
-          Los precios mostrados junto a cada extra utilizan la tarifa que ya
-          está configurada en el área personal. No cambia el cálculo del
-          presupuesto ni muestra el presupuesto total a los novios.
+          Las solicitudes nuevas guardan una copia del nombre y precio de cada
+          extra seleccionado. El área personal y el PDF muestran el desglose
+          y sus importes. Para solicitudes anteriores se recuperan los precios
+          de la configuración actual de Extras cuando es posible.
           EOF
       - name: Crear ZIP
-        run: cd entrega && zip -r ../actualizacion-precios-extras.zip .
+        run: cd entrega && zip -r ../actualizacion-extras-y-precios.zip .
       - name: Publicar ZIP descargable
         uses: actions/upload-artifact@v4
         with:
-          name: actualizacion-precios-extras
+          name: actualizacion-extras-y-precios
           path: actualizacion-precios-extras.zip
           retention-days: 14
