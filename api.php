@@ -284,6 +284,7 @@ try {
     }
     if(preg_match('#^admin/requests/(\d+)/send-budget$#',$path,$m)&&$method==='POST'){
         $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        if((int)($row['availability_initial']??0)!==1)out(['error'=>'Antes de generar y enviar un presupuesto debes marcar que inicialmente hay disponibilidad.'],409);
         $q=db()->prepare("SELECT * FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");$q->execute([$id]);$doc=$q->fetch();
         if(!$doc)out(['error'=>'Primero debes generar el PDF del presupuesto.'],409);
         $currentBudget=db_json($row['budget_json']);$currentHash=request_budget_hash($currentBudget);
@@ -325,7 +326,7 @@ try {
         $id=(int)$m[1];$q=db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');
         $q->execute([json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$id]);
         $row=get_request_row($id);
-        if($row && in_array((string)$row['status'],['Pendiente','Solicitud recibida','En revisión','En preparación','PDF generado','Presupuesto preparado'],true)){
+        if($row && in_array((string)$row['status'],['Pendiente','Solicitud recibida','En revisión','En preparación','PDF generado','Presupuesto preparado','Disponibilidad comprobada'],true)){
             lbdt_set_request_status($id,'Presupuesto preparado','budget_updated','Presupuesto interno guardado o modificado.',['status'=>'Presupuesto preparado'],'admin');
             $row=get_request_row($id);
         } else {
@@ -335,6 +336,7 @@ try {
     }
     if(preg_match('#^admin/requests/(\d+)/generate-pdf$#',$path,$m)&&$method==='POST'){
         $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        if((int)($row['availability_initial']??0)!==1)out(['error'=>'Antes de generar el PDF debes marcar que inicialmente hay disponibilidad.'],409);
         $budget=db_json($row['budget_json']);$contentJson=json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
         $contentHash=hash('sha256',$contentJson);$pdf=make_budget_pdf($row,$budget);$fileHash=hash('sha256',$pdf);
         $q=db()->prepare("SELECT COALESCE(MAX(version_no),0)+1 AS next_version FROM request_documents WHERE request_id=? AND document_type='budget'");
@@ -346,7 +348,7 @@ try {
         $ins->execute([$id,$version,$filename,$driveId,$contentJson,$contentHash,$fileHash,$actor]);
         $documentId=(int)db()->lastInsertId();
         $rowBefore=get_request_row($id);
-        if($rowBefore && in_array((string)$rowBefore['status'],['Pendiente','Solicitud recibida','En revisión','En preparación','PDF generado','Presupuesto preparado'],true)){
+        if($rowBefore && in_array((string)$rowBefore['status'],['Pendiente','Solicitud recibida','En revisión','En preparación','PDF generado','Presupuesto preparado','Disponibilidad comprobada'],true)){
             lbdt_set_request_status($id,'Presupuesto preparado','budget_pdf_generated','PDF de presupuesto generado · versión '.$version,['version'=>$version,'document_id'=>$documentId,'drive_file_id'=>$driveId,'status'=>'Presupuesto preparado'],'admin');
         } else {
             request_event($id,'budget_pdf_generated','PDF de presupuesto generado · versión '.$version,['version'=>$version,'document_id'=>$documentId,'drive_file_id'=>$driveId]);
