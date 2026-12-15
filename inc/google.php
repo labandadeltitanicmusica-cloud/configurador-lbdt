@@ -212,7 +212,7 @@ function google_sync_invoice_record(array $document,array $request,array $invoic
 }
 function google_sync_payment_proof(array $proof,array $request): void {
     $sheet=google_sheet_id_for_workflow();if(!$sheet)return;
-    google_api('PUT','https://www.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Pagos!A1:I1').'?valueInputOption=RAW',['values'=>[['ID justificante','ID solicitud','Fecha recepción','Pareja','Número de factura','Archivo','Estado','Verificado el','Observaciones']]]);
+    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Pagos!A1:I1').'?valueInputOption=RAW',['values'=>[['ID justificante','ID solicitud','Fecha recepción','Pareja','Número de factura','Archivo','Estado','Verificado el','Observaciones']]]);
     $values=[
         (string)($proof['id']??''),(string)$request['id'],(string)($proof['uploaded_at']??''),
         (string)$request['couple_name'],(string)($request['reservation_invoice_number']??''),
@@ -228,7 +228,7 @@ function google_sync_payment_proof(array $proof,array $request): void {
     }
     if($sheetRow>1){
         $range='Pagos!A'.$sheetRow.':I'.$sheetRow;
-        google_api('PUT','https://www.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode($range).'?valueInputOption=RAW',['values'=>[$values]]);
+        google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode($range).'?valueInputOption=RAW',['values'=>[$values]]);
     }
 }
 
