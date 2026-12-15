@@ -544,7 +544,12 @@ try {
     if(preg_match('#^admin/requests/(\d+)/generate-pdf$#',$path,$m)&&$method==='POST'){
         $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
         if((int)($row['availability_initial']??0)!==1)out(['error'=>'Antes de generar el PDF debes marcar que inicialmente hay disponibilidad.'],409);
-        $budget=db_json($row['budget_json']);$contentJson=json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+        $budget=db_json($row['budget_json']);
+        $budget['pdfCreatedAt']=(new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid')))->format('Y-m-d');
+        $contentJson=json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+        $budgetUpdate=db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');
+        $budgetUpdate->execute([$contentJson,$id]);
+        $row['budget_json']=$budget;
         $contentHash=hash('sha256',$contentJson);$pdf=make_budget_pdf($row,$budget);$fileHash=hash('sha256',$pdf);
         $q=db()->prepare("SELECT COALESCE(MAX(version_no),0)+1 AS next_version FROM request_documents WHERE request_id=? AND document_type='budget'");
         $q->execute([$id]);$version=(int)$q->fetchColumn();$filename=lbdt_budget_pdf_filename($row);$driveId=null;
