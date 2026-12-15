@@ -742,6 +742,13 @@ try {
         $download=($_GET['download']??'')==='1';header('Content-Disposition: '.($download?'attachment':'inline').'; filename="'.str_replace('"','',$doc['filename']).'"');
         echo $pdf;exit;
     }
+    if(preg_match('#^admin/requests/(\\d+)/acknowledge-customer-action$#',$path,$m)&&$method==='POST'){
+        $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        $u=db()->prepare('UPDATE requests SET customer_action_pending=0 WHERE id=? AND customer_action_pending=1');
+        $u->execute([$id]);
+        if($u->rowCount()>0)request_event($id,'customer_action_reviewed','Administración ha revisado la última acción de la pareja.',['status'=>$row['status']]);
+        out(['ok'=>true,'reviewed'=>true]);
+    }
     if(preg_match('#^admin/requests/(\d+)/communications$#',$path,$m)&&$method==='GET'){
         $q=db()->prepare('SELECT id,template_key,recipient,subject,body,send_status,drive_file_id,sent_at,created_at FROM request_emails WHERE request_id=? ORDER BY created_at ASC,id ASC');
         $q->execute([(int)$m[1]]);out($q->fetchAll());
