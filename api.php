@@ -871,6 +871,8 @@ try {
     }
     if(preg_match('#^admin/requests/(\d+)/send-budget$#',$path,$m)&&$method==='POST'){
         $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        $quoteEditableStatuses=['Disponibilidad comprobada','Presupuesto preparado','Presupuesto enviado','En preparación','PDF generado'];
+        if(!in_array((string)$row['status'],$quoteEditableStatuses,true))out(['error'=>'El presupuesto ya no está en una fase que permita enviarlo o reenviarlo. Revisa el estado de la solicitud.'],409);
         if((int)($row['availability_initial']??0)!==1)out(['error'=>'Antes de generar y enviar un presupuesto debes marcar que inicialmente hay disponibilidad.'],409);
         $q=db()->prepare("SELECT * FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");$q->execute([$id]);$doc=$q->fetch();
         if(!$doc)out(['error'=>'Primero debes generar el PDF del presupuesto.'],409);
@@ -915,7 +917,11 @@ try {
     }
     if(preg_match('#^admin/requests/(\d+)/budget$#',$path,$m)&&$method==='PUT'){
         $budget=$b['budget']??null;if(!is_array($budget))out(['error'=>'Presupuesto no válido'],400);
-        $id=(int)$m[1];$budget=lbdt_normalize_budget_totals($budget);
+        $id=(int)$m[1];$existingRow=get_request_row($id);if(!$existingRow)out(['error'=>'No se encuentra la solicitud.'],404);
+        $quoteEditableStatuses=['Disponibilidad comprobada','Presupuesto preparado','Presupuesto enviado','En preparación','PDF generado'];
+        if(!in_array((string)$existingRow['status'],$quoteEditableStatuses,true))out(['error'=>'El presupuesto no se puede modificar después de aceptar, rechazar, caducar o cerrar la solicitud.'],409);
+        if((int)($existingRow['availability_initial']??0)!==1)out(['error'=>'Primero debes comprobar que inicialmente hay disponibilidad.'],409);
+        $budget=lbdt_normalize_budget_totals($budget);
         $q=db()->prepare('UPDATE requests SET budget_json=? WHERE id=?');
         $q->execute([json_encode($budget,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$id]);
         $row=get_request_row($id);
@@ -929,6 +935,8 @@ try {
     }
     if(preg_match('#^admin/requests/(\d+)/generate-pdf$#',$path,$m)&&$method==='POST'){
         $id=(int)$m[1];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        $quoteEditableStatuses=['Disponibilidad comprobada','Presupuesto preparado','Presupuesto enviado','En preparación','PDF generado'];
+        if(!in_array((string)$row['status'],$quoteEditableStatuses,true))out(['error'=>'No se puede generar o modificar el presupuesto en el estado actual de la solicitud.'],409);
         if((int)($row['availability_initial']??0)!==1)out(['error'=>'Antes de generar el PDF debes marcar que inicialmente hay disponibilidad.'],409);
         $budget=lbdt_normalize_budget_totals(db_json($row['budget_json']));
         $budget['pdfCreatedAt']=(new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid')))->format('Y-m-d');
