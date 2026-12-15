@@ -1,4 +1,4 @@
-name: Validar y preparar actualización · Fase 1
+name: Validar y preparar actualización · Precios de extras
 
 on:
   push:
@@ -66,31 +66,32 @@ jobs:
         uses: actions/checkout@v4
       - name: Preparar archivos para Hostinger
         run: |
-          mkdir -p entrega/inc
-          cp inc/pdf.php entrega/inc/
+          mkdir -p entrega
+          cp index.html entrega/
           cat > entrega/LEEME.txt <<'EOF'
-          LA BANDA DEL TITANIC · ACTUALIZACIÓN DE LA PLANTILLA PDF
+          LA BANDA DEL TITANIC · PRECIOS DE EXTRAS EN EL FORMULARIO
 
           Esta actualización contiene únicamente:
-          - inc/pdf.php
+          - index.html
 
-          Antes de subirlo, haz una copia de seguridad del archivo actual.
+          Antes de subirlo, haz una copia de seguridad del index.html actual.
 
           SUSTITUCIÓN EN HOSTINGER
-          - pdf.php -> carpeta inc del configurador
+          - index.html -> carpeta raíz del configurador
 
           NO IMPORTES SQL.
-          NO SUSTITUYAS index.html, api.php, mail.php, google.php,
+          NO SUSTITUYAS api.php, inc/pdf.php, inc/mail.php, inc/google.php,
           config.php, config.local.php, .htaccess ni credenciales.
 
-          Después de sustituirlo, abre una petición de prueba y genera una
-          nueva versión del PDF para revisar el diseño.
+          Los precios mostrados junto a cada extra utilizan la tarifa que ya
+          está configurada en el área personal. No cambia el cálculo del
+          presupuesto ni muestra el presupuesto total a los novios.
           EOF
       - name: Crear ZIP
-        run: cd entrega && zip -r ../actualizacion-fase-1-presupuestos.zip .
+        run: cd entrega && zip -r ../actualizacion-precios-extras.zip .
       - name: Publicar ZIP descargable
         uses: actions/upload-artifact@v4
         with:
-          name: actualizacion-plantilla-pdf
-          path: actualizacion-fase-1-presupuestos.zip
+          name: actualizacion-precios-extras
+          path: actualizacion-precios-extras.zip
           retention-days: 14
