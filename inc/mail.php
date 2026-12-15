@@ -51,6 +51,10 @@ function default_email_templates(): array {
             'subject' => '¡Reserva confirmada! · La Banda del Titanic',
             'body' => "Hola {{nombre_pareja}},\n\n¡Ya hemos recibido correctamente el importe de la reserva y vuestra fecha queda cerrada! Muchas gracias por confiar en La Banda del Titanic.\n\nAhora podéis empezar a preparar el repertorio desde vuestro espacio privado:\n{{enlace_portal}}\n\n{{indicaciones_repertorio}}\n\n¡Tenemos muchas ganas de acompañaros en vuestro gran día!\nLa Banda del Titanic"
         ],
+        'repertoire_received_admin' => [
+            'subject' => 'Selección de repertorio recibida · {{nombre_pareja}} · {{fecha_boda}}',
+            'body' => "La pareja ha enviado o actualizado su selección de repertorio.\n\nSolicitud: #{{id_solicitud}}\nPareja: {{nombre_pareja}}\nFecha: {{fecha_boda}}\n\nCanciones seleccionadas:\n{{canciones_seleccionadas}}\n\nObservaciones:\n{{observaciones}}\n\nRevisa la selección desde el área personal:\n{{enlace_area_personal}}"
+        ],
         'portal_payment_proof_received_admin' => [
             'subject' => 'Justificante de reserva recibido · {{nombre_pareja}} · {{fecha_boda}}',
             'body' => "La pareja ha subido un justificante de transferencia para la reserva.\n\nSolicitud: #{{id_solicitud}}\nPareja: {{nombre_pareja}}\nFecha: {{fecha_boda}}\nFactura: {{numero_factura}}\nImporte de reserva: {{total_reserva}}\nArchivo: {{nombre_archivo}}\n\nComprueba el ingreso real en la cuenta bancaria antes de marcar la reserva como cobrada.\nÁrea personal: {{enlace_area_personal}}"
