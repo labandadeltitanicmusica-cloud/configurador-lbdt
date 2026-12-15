@@ -180,6 +180,58 @@ function google_sync_request_workflow(array $row): void {
     ]);
 }
 
+function google_sheet_id_for_workflow(): ?string {
+    if(!google_tokens())return null;
+    $sheet=(string)db_setting('google_sheet_id','');
+    if(!$sheet)$sheet=(string)cfg('google_sheet_id','');
+    if(!$sheet){$resources=google_resource_setup();$sheet=(string)($resources['sheet']??'');}
+    return $sheet!==''?$sheet:null;
+}
+function google_sync_invoice_record(array $document,array $request,array $invoiceData,string $status='Preparada'): void {
+    $sheet=google_sheet_id_for_workflow();if(!$sheet)return;
+    $headers=[['ID documento','ID solicitud','Fecha factura','Número de factura','Pareja','NIF/CIF cliente','Base reserva','IVA reserva','Total reserva','Estado','Archivo Drive']];
+    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Facturas!A1:K1').'?valueInputOption=RAW',['values'=>$headers]);
+    $values=[
+        (string)($document['id']??''),(string)$request['id'],(string)($invoiceData['issue_date']??''),
+        (string)($invoiceData['invoice_number']??''),(string)$request['couple_name'],
+        (string)($invoiceData['recipient']['tax_id']??''),(string)($invoiceData['reservation_base']??0),
+        (string)($invoiceData['reservation_vat']??0),(string)($invoiceData['reservation_total']??0),
+        $status,(string)($document['drive_file_id']??'')
+    ];
+    $sheetRow=(int)($document['sheet_row']??0);
+    if($sheetRow<2){
+        $append=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Facturas!A:K').':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',['values'=>[$values]]);
+        $range=$append['updates']['updatedRange']??'';
+        if(preg_match('/![A-Z]+(\\d+):/',$range,$match))$sheetRow=(int)$match[1];
+        if($sheetRow>1){$u=db()->prepare('UPDATE request_documents SET sheet_row=? WHERE id=?');$u->execute([$sheetRow,(int)$document['id']]);}
+    }
+    if($sheetRow>1){
+        $range='Facturas!A'.$sheetRow.':K'.$sheetRow;
+        google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode($range).'?valueInputOption=RAW',['values'=>[$values]]);
+    }
+}
+function google_sync_payment_proof(array $proof,array $request): void {
+    $sheet=google_sheet_id_for_workflow();if(!$sheet)return;
+    google_api('PUT','https://www.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Pagos!A1:I1').'?valueInputOption=RAW',['values'=>[['ID justificante','ID solicitud','Fecha recepción','Pareja','Número de factura','Archivo','Estado','Verificado el','Observaciones']]]);
+    $values=[
+        (string)($proof['id']??''),(string)$request['id'],(string)($proof['uploaded_at']??''),
+        (string)$request['couple_name'],(string)($request['reservation_invoice_number']??''),
+        (string)($proof['drive_file_id']??''),(string)($proof['verification_status']??'pending'),
+        (string)($proof['verified_at']??''),(string)($proof['admin_note']??'')
+    ];
+    $sheetRow=(int)($proof['sheet_row']??0);
+    if($sheetRow<2){
+        $append=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Pagos!A:I').':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',['values'=>[$values]]);
+        $range=$append['updates']['updatedRange']??'';
+        if(preg_match('/![A-Z]+(\\d+):/',$range,$match))$sheetRow=(int)$match[1];
+        if($sheetRow>1){$u=db()->prepare('UPDATE request_payment_proofs SET sheet_row=? WHERE id=?');$u->execute([$sheetRow,(int)$proof['id']]);}
+    }
+    if($sheetRow>1){
+        $range='Pagos!A'.$sheetRow.':I'.$sheetRow;
+        google_api('PUT','https://www.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode($range).'?valueInputOption=RAW',['values'=>[$values]]);
+    }
+}
+
 function google_sync_request(array $row): array {
     $tokens=google_tokens();if(!$tokens)return ['folder'=>null,'sheet_row'=>null];$root=(string)db_setting('google_drive_root_folder_id','');if(!$root){$root=(string)cfg('google_drive_root_folder_id','');}if(!$root){$res=google_resource_setup();$root=$res['root'];}
     $date=substr((string)$row['wedding_date'],0,10);$folderName=$date.' · '.$row['couple_name'];
