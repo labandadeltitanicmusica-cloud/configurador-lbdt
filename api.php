@@ -752,7 +752,7 @@ try {
         if(!in_array((string)$row['status'],['Datos de facturación recibidos','Factura de reserva enviada'],true))out(['error'=>'La factura solo puede prepararse después de recibir los datos de facturación.'],409);
         if(!empty($row['reservation_invoice_sent_at']))out(['error'=>'La factura ya se ha enviado. Para evitar duplicar numeración o documentos, no se puede generar otra desde aquí.'],409);
         $billing=db_json($row['billing_json']??null);if(!$billing)out(['error'=>'No hay datos de facturación guardados para esta solicitud.'],409);
-        $budget=db_json($row['budget_json']??[]);
+        $budget=lbdt_normalize_budget_totals(db_json($row['budget_json']??[]));
         $issuer=array_merge(default_invoice_details(),db_setting('ui_invoice_details',[])?:[]);
         foreach(['legal_name'=>'razón social del emisor','tax_id'=>'NIF/CIF del emisor','address'=>'dirección fiscal del emisor','postcode'=>'código postal del emisor','city'=>'localidad del emisor','province'=>'provincia del emisor','country'=>'país del emisor','email'=>'correo del emisor','iban'=>'IBAN'] as $key=>$label){
             if(trim((string)($issuer[$key]??''))==='')out(['error'=>'Completa primero los datos de facturación de la banda: '.$label.'.'],409);
