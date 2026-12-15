@@ -762,13 +762,16 @@ try {
         if(!preg_match('/^[A-Za-z0-9][A-Za-z0-9\\/._-]{0,79}$/',$number))out(['error'=>'El número de factura contiene caracteres no permitidos.'],400);
         $existing=db()->prepare('SELECT id,reservation_invoice_number FROM requests WHERE reservation_invoice_number=? AND id<>? LIMIT 1');
         $existing->execute([$number,$id]);if($existing->fetch())out(['error'=>'Ese número de factura ya está asignado a otra solicitud.'],409);
-        if(!empty($row['reservation_invoice_number']) && (string)$row['reservation_invoice_number']!==$number)out(['error'=>'Esta solicitud ya tiene un número de factura asignado. No se puede cambiar desde aquí.'],409);
         $amounts=lbdt_reservation_amounts($budget);
         if($amounts['reservation_total']<=0)out(['error'=>'El importe de la reserva calculado es cero. Revisa primero el presupuesto.'],409);
         $prior=db()->prepare("SELECT * FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");
         $prior->execute([$id]);$existingDoc=$prior->fetch();
         if($existingDoc){
             $existingInvoice=db_json($existingDoc['content_json']);
+            if((string)($existingInvoice['invoice_number']??'')!==$number){
+                try{google_sync_invoice_record($existingDoc,$row,$existingInvoice,'Sustituida antes del envío');}
+                catch(Throwable $e){error_log('Sheets superseded invoice sync request '.$id.': '.$e->getMessage());}
+            }
             if((string)($existingInvoice['invoice_number']??'')===$number){
                 out(['ok'=>true,'invoiceNumber'=>$number,'version'=>(int)$existingDoc['version_no'],'documentId'=>(int)$existingDoc['id'],'filename'=>$existingDoc['filename'],'driveSaved'=>(bool)$existingDoc['drive_file_id'],'pdfUrl'=>'/api/admin/requests/'.$id.'/reservation-invoice.pdf?version='.(int)$existingDoc['version_no'],'amounts'=>$amounts,'alreadyGenerated'=>true]);
             }
