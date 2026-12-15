@@ -231,6 +231,40 @@ try {
         db_put_setting('mail_templates',$templates);out(['ok'=>true,'templates'=>$templates]);
     }
     if(preg_match('#^admin/settings/(texts|questions|prices|extras)$#',$path,$m)&&$method==='PUT'){$v=$b['value']??null;if(!is_array($v))out(['error'=>'Configuración no válida'],400);db_put_setting('ui_'.$m[1],$v);out(['ok'=>true]);}
+    if(preg_match('#^admin/requests/(\d+)/availability/(initial-yes|initial-no)$#',$path,$m)&&$method==='POST'){
+        $id=(int)$m[1];$action=$m[2];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        $allowedInitial=['Pendiente','Solicitud recibida','En revisión','En preparación','Presupuesto preparado'];
+        if(!in_array((string)$row['status'],$allowedInitial,true) || $row['availability_initial']!==null)out(['error'=>'La comprobación inicial de disponibilidad ya se ha realizado o la solicitud ha avanzado de fase.'],409);
+        if($action==='initial-yes'){
+            $u=db()->prepare('UPDATE requests SET availability_initial=1,availability_checked_at=UTC_TIMESTAMP() WHERE id=?');$u->execute([$id]);
+            lbdt_set_request_status($id,'Disponibilidad comprobada','initial_availability_yes','Administración ha comprobado que inicialmente hay disponibilidad.',['availability'=>true],'admin');
+            $updated=get_request_row($id);if($updated){try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets initial availability sync request '.$id.': '.$e->getMessage());}}
+            out(['ok'=>true,'status'=>'Disponibilidad comprobada']);
+        }
+        $subject=clean_s($b['subject']??'',200);$body=clean_s($b['body']??'',8000);
+        if(!$subject||!$body)out(['error'=>'El asunto y el mensaje son obligatorios.'],400);
+        $variables=[
+            'nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),
+            'lugar'=>$row['venue'],'provincia'=>lbdt_province_from_venue((string)$row['venue']),
+            'email'=>$row['email'],'telefono'=>$row['phone'],'invitados'=>$row['guests'],
+            'modalidad'=>$row['performance'],'id_solicitud'=>$id,
+            'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/'
+        ];
+        $sent=send_templated_email('availability_no',(string)$row['email'],$variables,['subject'=>$subject,'body'=>$body]);
+        if(!$sent)out(['error'=>'El servidor SMTP no está configurado o no ha enviado el correo.'],503);
+        $driveMailId=null;
+        try{
+            $folder=google_ensure_request_folder($row);
+            if($folder)$driveMailId=google_upload_text($folder,'Correo-fecha-no-disponible.txt',"Para: ".$row['email']."\nAsunto: ".$subject."\nEnviado: ".date('c')."\n\n".$body);
+        }catch(Throwable $e){error_log('Email archive availability request '.$id.': '.$e->getMessage());}
+        $ins=db()->prepare("INSERT INTO request_emails(request_id,template_key,recipient,subject,body,drive_file_id,send_status,actor_email,sent_at) VALUES(?,'availability_no',?,?,?,?,?,'sent',?,NOW())");
+        $ins->execute([$id,$row['email'],$subject,$body,$driveMailId,(string)($_SESSION['admin']['email']??'')]);
+        $u=db()->prepare("UPDATE requests SET availability_initial=0,availability_checked_at=UTC_TIMESTAMP() WHERE id=?");$u->execute([$id]);
+        lbdt_set_request_status($id,'Fecha no disponible','initial_availability_no','Respuesta de no disponibilidad enviada; no se ha generado presupuesto.',['email_id'=>(int)db()->lastInsertId(),'drive_file_id'=>$driveMailId],'admin');
+        $updated=get_request_row($id);if($updated){try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets no-availability sync request '.$id.': '.$e->getMessage());}}
+        out(['ok'=>true,'sent'=>true,'status'=>'Fecha no disponible','driveEmailSaved'=>(bool)$driveMailId]);
+    }
+
     if(preg_match('#^admin/requests/(\d+)/status$#',$path,$m)&&$method==='PUT'){
         $status=clean_s($b['status']??'',60);
         $allowed=['Solicitud recibida','Presupuesto preparado','Fecha no disponible','Presupuesto enviado','Presupuesto caducado','Presupuesto rechazado','Presupuesto aceptado','Disponibilidad confirmada','Fecha no disponible tras aceptación','Datos de facturación recibidos','Factura de reserva enviada','Justificante recibido','Justificante pendiente de corrección','Reserva cobrada','Pendiente','En revisión','En preparación','PDF generado','Enviado','Aceptado','Rechazado','Reservado'];
