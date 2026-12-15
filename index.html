@@ -56,6 +56,20 @@ input,select,textarea{width:100%;border:1px solid #444a51;background:#121416;col
     <button id="portalReject" class="secondary">Rechazar presupuesto</button>
    </div>
   </div>
+  <div id="portalBillingPanel" class="admin-card" style="margin-top:18px" hidden>
+   <h3>Datos de facturación para la reserva</h3>
+   <p>La fecha sigue disponible. Completad los datos tal y como deben aparecer en la factura.</p>
+   <div class="detail-grid">
+    <div><label for="billingLegalName">Nombre o razón social *</label><input id="billingLegalName" maxlength="180" autocomplete="name"></div>
+    <div><label for="billingTaxId">NIF/CIF *</label><input id="billingTaxId" maxlength="30" autocomplete="off"></div>
+    <div style="grid-column:1/-1"><label for="billingAddress">Dirección fiscal *</label><input id="billingAddress" maxlength="240" autocomplete="street-address"></div>
+    <div><label for="billingPostcode">Código postal *</label><input id="billingPostcode" maxlength="20" autocomplete="postal-code"></div>
+    <div><label for="billingCity">Localidad *</label><input id="billingCity" maxlength="120" autocomplete="address-level2"></div>
+    <div><label for="billingProvince">Provincia *</label><input id="billingProvince" maxlength="120" autocomplete="address-level1"></div>
+    <div><label for="billingCountry">País *</label><input id="billingCountry" maxlength="80" value="España" autocomplete="country-name"></div>
+   </div>
+   <div class="detail-actions"><button id="portalSaveBilling" class="primary" style="width:auto;margin:0">Enviar datos de facturación</button><span id="portalBillingStatus" class="hint"></span></div>
+  </div>
   <p id="portalActionStatus" class="status" role="status"></p>
  </section>
 </div>
@@ -230,7 +244,9 @@ const emailTemplateDefs=[
  {key:'portal_quote_rejected_admin',title:'Aviso interno: presupuesto rechazado',description:'Notifica que la pareja ha rechazado la propuesta.'},
  {key:'budget_to_couple',title:'Envío del presupuesto a la pareja',description:'Plantilla para acompañar el PDF y el enlace privado de respuesta.'},
  {key:'availability_yes',title:'Disponibilidad confirmada',description:'Plantilla para comunicar que sí hay disponibilidad.'},
- {key:'availability_no',title:'Sin disponibilidad',description:'Plantilla para comunicar que no podemos atender esa fecha.'},
+ {key:'availability_no',title:'Sin disponibilidad inicial',description:'Plantilla para comunicar que no podemos atender esa fecha antes de preparar presupuesto.'},
+ {key:'availability_no_after_acceptance',title:'Sin disponibilidad tras aceptación',description:'Plantilla para comunicar que la fecha ya no está disponible tras la aceptación.'},
+ {key:'portal_billing_received_admin',title:'Aviso interno: datos fiscales recibidos',description:'Notifica la recepción de los datos de facturación de los novios.'},
  {key:'invoice_details',title:'Solicitud de datos de facturación',description:'Plantilla para pedir los datos necesarios para la factura de reserva.'}
 ];
 let extrasConfig=[{name:'Extra 1',price:0},{name:'Extra 2',price:0},{name:'Extra 3',price:0},{name:'Extra 4',price:0}];
@@ -588,6 +604,7 @@ function portalStatusMessage(status){
   'Disponibilidad comprobada':'Inicialmente tenemos disponibilidad y estamos preparando vuestro presupuesto. La fecha todavía no está reservada.',
   'Presupuesto preparado':'Estamos terminando de revisar vuestro presupuesto. Os avisaremos cuando esté disponible en este espacio privado.',
   'Presupuesto enviado':'Ya podéis consultar el presupuesto en PDF y comunicarnos vuestra decisión desde aquí. Recordad que aceptar la propuesta no reserva todavía la fecha.',
+  'Disponibilidad confirmada':'Hemos vuelto a comprobar nuestra agenda y seguimos teniendo disponibilidad. Para continuar, completad los datos de facturación de la reserva.',
   'Presupuesto caducado':'El presupuesto ha superado su plazo de validez de 30 días. Contactad con nosotros para revisar si podemos mantener la propuesta y comprobar de nuevo la disponibilidad.',
   'Presupuesto aceptado':'Hemos recibido vuestra aceptación. Vamos a comprobar de nuevo la disponibilidad de la fecha y os responderemos personalmente. Todavía no está reservada.',
   'Presupuesto rechazado':'Hemos registrado vuestro rechazo. Muchas gracias por habernos tenido en cuenta.',
@@ -618,6 +635,20 @@ async function loadCouplePortal(token){
   $('portalBudgetLink').hidden=false;
   $('portalBudgetLink').href='/api/portal/budget.pdf?token='+encodeURIComponent(token);
  }
+ $('portalBillingPanel').hidden=data.status!=='Disponibilidad confirmada';
+ if(!$('billingCountry').value)$('billingCountry').value='España';
+ $('portalSaveBilling').onclick=async()=>{
+  const billing={
+   legal_name:val('billingLegalName').trim(),tax_id:val('billingTaxId').trim(),address:val('billingAddress').trim(),
+   postcode:val('billingPostcode').trim(),city:val('billingCity').trim(),province:val('billingProvince').trim(),country:val('billingCountry').trim()
+  };
+  const missing=Object.entries({legal_name:'nombre o razón social',tax_id:'NIF/CIF',address:'dirección fiscal',postcode:'código postal',city:'localidad',province:'provincia',country:'país'}).filter(([key])=>!billing[key]).map(([,label])=>label);
+  const info=$('portalBillingStatus'),btn=$('portalSaveBilling');
+  if(missing.length){info.textContent='Completa los siguientes campos: '+missing.join(', ')+'.';return;}
+  btn.disabled=true;info.textContent='Enviando datos de facturación…';
+  try{await api('/api/portal/billing-details',{method:'POST',body:JSON.stringify({token,billing})});await loadCouplePortal(token);}
+  catch(e){btn.disabled=false;info.textContent=e.message;}
+ };
  if(data.can_respond){
   $('portalQuoteActions').hidden=false;
   $('portalAccept').onclick=async()=>{
