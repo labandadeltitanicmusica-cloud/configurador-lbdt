@@ -403,7 +403,7 @@ function applyTexts(){
  if(scheduleNote)scheduleNote.textContent=val('editSchedule');
  setText($('submit'),val('editSubmit'));
 }
-async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:formatAdminDate(x.wedding_date),venue:x.venue,province:x.province||'Provincia por confirmar',distanceKm:Number(x.distance_km??x.budget_json?.km??0),ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,availabilityInitial:x.availability_initial,availabilityFinal:x.availability_final,quoteSentAt:x.quote_sent_at||null,quoteExpiresAt:x.quote_expires_at||null,quoteFollowupAt:x.quote_followup_at||null,quoteFollowupDue:!!x.quote_followup_due,lastActionBy:x.last_action_by||null,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},billingData:x.billing_json||null,budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate??prices.vat??0),originalVatRate:Number(x.budget_json?.vatRate??prices.vat??0),latestBudgetDocument:x.latest_budget_document||null,latestBudgetVersion:Number(x.latest_budget_document?.version_no||0),budgetMatchesPdf:!!x.budget_matches_latest_pdf,dbId:x.id}));renderRequests();}
+async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:formatAdminDate(x.wedding_date),venue:x.venue,province:x.province||'Provincia por confirmar',distanceKm:Number(x.distance_km??x.budget_json?.km??0),ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,availabilityInitial:x.availability_initial,availabilityFinal:x.availability_final,invoiceNumber:x.reservation_invoice_number||'',reservationInvoiceNumber:x.reservation_invoice_number||'',reservationInvoiceSentAt:x.reservation_invoice_sent_at||null,latestInvoiceVersion:Number(x.latestInvoice?.version_no||0),latestInvoiceDocument:x.latestInvoice||null,latestPaymentProof:x.latest_payment_proof||null,customerActionPending:!!x.customer_action_pending,quoteSentAt:x.quote_sent_at||null,quoteExpiresAt:x.quote_expires_at||null,quoteFollowupAt:x.quote_followup_at||null,quoteFollowupDue:!!x.quote_followup_due,lastActionBy:x.last_action_by||null,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},billingData:x.billing_json||null,budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate??prices.vat??0),originalVatRate:Number(x.budget_json?.vatRate??prices.vat??0),latestBudgetDocument:x.latest_budget_document||null,latestBudgetVersion:Number(x.latest_budget_document?.version_no||0),budgetMatchesPdf:!!x.budget_matches_latest_pdf,dbId:x.id}));renderRequests();}
 async function openAdmin(){try{const me=await api('/api/auth/me');if(!me.authenticated){$('loginOverlay').hidden=false;return;}switchView('admin');await loadAdminRequests();await loadPersistentSettings();const gs=await api('/api/admin/google-status');$('googleStatus').textContent=gs.connected?'Google: conectado':'Google: pendiente de conexión';}catch(e){alert(e.message)}}
 $('publicNav').onclick=()=>switchView('public');$('adminNav').onclick=openAdmin;$('cancelLogin').onclick=()=>{$('loginOverlay').hidden=true};
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('loginStatus').textContent='Comprobando acceso…';try{await api('/api/auth/login',{method:'POST',body:JSON.stringify({email:val('loginEmail'),password:val('loginPassword')})});$('loginPassword').value='';$('loginOverlay').hidden=true;await openAdmin();}catch(err){$('loginStatus').textContent=err.message;}};
@@ -455,7 +455,7 @@ function formatRequestFieldValue(key,value){
  return value;
 }
 function emailVariablesForRequest(r){
- return {nombre_pareja:r.name||'',fecha_boda:r.date||'',lugar:r.venue||'',provincia:r.province||'Provincia por confirmar',email:r.email||'',telefono:r.phone||'',invitados:r.guests??'',modalidad:r.performance||r.detail||'',id_solicitud:r.dbId||r.id||''};
+ return {nombre_pareja:r.name||'',fecha_boda:r.date||'',lugar:r.venue||'',provincia:r.province||'Provincia por confirmar',email:r.email||'',telefono:r.phone||'',invitados:r.guests??'',modalidad:r.performance||r.detail||'',id_solicitud:r.dbId||r.id||'',numero_factura:r.reservationInvoiceNumber||'',total_reserva:r.reservationTotal||'',iban:invoiceDetails.iban||''};
 }
 function fillEmailTemplate(value,variables){
  return String(value??'').replace(/\{\{([a-z0-9_]+)\}\}/gi,(_,key)=>String(variables[key]??''));
@@ -470,6 +470,20 @@ function showRequestDetail(r){
  const noAvailTemplate=emailTemplates.availability_no||{};
  const noAvailVars=emailVariablesForRequest(r);
  const initialAvailabilityHtml=needsInitialCheck?`<div class="admin-card" style="margin:12px 0"><h4>Comprobar disponibilidad inicial</h4><p>Si no podéis actuar, responde directamente sin generar presupuesto. Si sí podéis, marca la disponibilidad y continúa preparando la propuesta.</p><div class="detail-actions"><button class="primary" id="markInitialAvailable" style="width:auto;margin:0">Marcar fecha inicialmente disponible</button></div><h4 style="margin-top:16px">Responder que no hay disponibilidad</h4><label for="initialNoSubject">Asunto</label><input id="initialNoSubject" value="${safeText(fillEmailTemplate(noAvailTemplate.subject||'Disponibilidad para vuestra boda · La Banda del Titanic',noAvailVars))}"><label for="initialNoBody" style="margin-top:9px">Mensaje</label><textarea id="initialNoBody" rows="7">${safeText(fillEmailTemplate(noAvailTemplate.body||'Hola {{nombre_pareja}},\\n\\nMuchas gracias por vuestro interés. Lamentablemente, no tenemos disponibilidad para vuestra fecha, {{fecha_boda}}.\\n\\nUn abrazo,\\nLa Banda del Titanic',noAvailVars))}</textarea><div class="detail-actions"><button class="secondary" id="sendInitialUnavailable">Enviar respuesta y cerrar solicitud</button><span class="hint" id="initialAvailabilityStatus"></span></div></div>`:'';
+ const canManageInvoice=['Datos de facturación recibidos','Factura de reserva enviada'].includes(r.status);
+ const invoiceTemplate=emailTemplates.reservation_invoice_to_couple||{};
+ const invoiceBase=Math.max(0,Number(r.budgetLines?.base??r.base??0));
+ const invoiceRate=Number(r.budgetLines?.depositRate??prices.deposit??20);
+ const invoiceVatRate=Number(r.budgetLines?.vatRate??r.vatRate??prices.vat??21);
+ const invoiceTotal=euro(invoiceBase*invoiceRate/100*(1+invoiceVatRate/100));
+ const invoiceVars={...emailVariablesForRequest(r),numero_factura:r.reservationInvoiceNumber||'',total_reserva:invoiceTotal,iban:invoiceDetails.iban||''};
+ const invoicePanelHtml=canManageInvoice?`<div class="admin-card" style="margin:14px 0"><h4>Factura de reserva</h4><p>El importe se calcula automáticamente como el porcentaje de reserva sobre la base imponible más IVA. Solo tienes que introducir el número fiscal.</p>
+ ${r.latestInvoiceVersion?'<p class="hint">Factura preparada · nº '+safeText(r.reservationInvoiceNumber||'')+' · versión '+r.latestInvoiceVersion+'. <a target="_blank" rel="noopener" href="/api/admin/requests/'+(r.dbId||r.id)+'/reservation-invoice.pdf?version='+r.latestInvoiceVersion+'">Ver PDF</a></p>':'<label for="reservationInvoiceNumber">Número de factura *</label><input id="reservationInvoiceNumber" maxlength="80" value="'+safeText(r.reservationInvoiceNumber||'')+'" placeholder="Ej. 2027-001"><div class="detail-actions"><button class="secondary" id="generateReservationInvoice" style="width:auto;margin:0">Generar factura y revisar PDF</button><span class="hint" id="reservationInvoiceGenerateStatus"></span></div>'}
+ <div class="budget-editor"><label>Importe de la reserva (IVA incluido)</label><b>${safeText(invoiceTotal)}</b></div>
+ <label for="reservationInvoiceEmailSubject" style="margin-top:10px">Asunto del correo</label><input id="reservationInvoiceEmailSubject" value="${safeText(fillEmailTemplate(invoiceTemplate.subject||'Factura de reserva nº {{numero_factura}} · La Banda del Titanic',invoiceVars))}">
+ <label for="reservationInvoiceEmailBody" style="margin-top:8px">Mensaje</label><textarea id="reservationInvoiceEmailBody" rows="8">${safeText(fillEmailTemplate(invoiceTemplate.body||'Hola {{nombre_pareja}}, adjuntamos la factura de reserva. Importe: {{total_reserva}}. IBAN: {{iban}}. Podéis aportar el justificante desde vuestro espacio privado: {{enlace_portal}}',invoiceVars))}</textarea>
+ <div class="detail-actions"><button class="primary" id="sendReservationInvoice" style="width:auto;margin:0" ${r.latestInvoiceVersion?'':'disabled'}>${r.reservationInvoiceSentAt?'Reenviar factura de reserva':'Enviar factura de reserva'}</button><span class="hint" id="reservationInvoiceSendStatus">${r.reservationInvoiceSentAt?'Enviada el '+safeText(new Date(r.reservationInvoiceSentAt).toLocaleString('es-ES')):''}</span></div>
+ </div>`:'';
  const needsFinalCheck=r.status==='Presupuesto aceptado';
  const yesAvailTemplate=emailTemplates.availability_yes||{};
  const noAfterTemplate=emailTemplates.availability_no_after_acceptance||{};
@@ -506,6 +520,7 @@ function showRequestDetail(r){
  </div><h4>Distancia para administración</h4><div class="detail-grid"><p><b>Distancia calculada por Google Maps:</b> ${r.distanceKm>0?safeText(r.distanceKm.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' km · desde Plaza de Castilla (solo ida)'):'No disponible'}</p></div>
  <h4>Datos del formulario</h4><div class="detail-grid">${fields||'<p>Solicitud de ejemplo sin ficha completa.</p>'}</div>
  ${r.billingData?'<h4>Datos de facturación recibidos</h4><div class="detail-grid">'+Object.entries(r.billingData).map(([k,v])=>'<p><b>'+safeText(({legal_name:'Nombre o razón social',tax_id:'NIF/CIF',address:'Dirección fiscal',postcode:'Código postal',city:'Localidad',province:'Provincia',country:'País'})[k]||k)+':</b> '+safeText(v)+'</p>').join('')+'</div>':''}
+ ${invoicePanelHtml}
  <h4>Planteamiento</h4><div class="detail-grid">${Object.entries(schedule).map(([k,v])=>`<p><b>${safeText(k)}:</b> ${safeText(v)}</p>`).join('')}</div>
  <h4>Presupuesto interno · editable antes de enviarlo</h4>
  <div id="editableBudget">
@@ -549,6 +564,28 @@ function showRequestDetail(r){
    const btn=$('sendInitialUnavailable'),status=$('initialAvailabilityStatus');btn.disabled=true;status.textContent='Enviando respuesta…';
    try{await api('/api/admin/requests/'+(r.dbId||r.id)+'/availability/initial-no',{method:'POST',body:JSON.stringify({subject:val('initialNoSubject'),body:val('initialNoBody')})});await loadAdminRequests();const latest=requests.find(x=>x.id===r.id);if(latest)showRequestDetail(latest);alert('Respuesta de no disponibilidad enviada.');}
    catch(e){btn.disabled=false;status.textContent=e.message;alert(e.message);}
+  };
+ }
+ if(canManageInvoice){
+  const generateBtn=$('generateReservationInvoice');
+  if(generateBtn)generateBtn.onclick=async()=>{
+   const btn=generateBtn,status=$('reservationInvoiceGenerateStatus');btn.disabled=true;status.textContent='Generando factura…';
+   const preview=window.open('about:blank','_blank');
+   try{
+    const generated=await api('/api/admin/requests/'+(r.dbId||r.id)+'/reservation-invoice/generate',{method:'POST',body:JSON.stringify({invoice_number:val('reservationInvoiceNumber')})});
+    if(preview)preview.location.href=generated.pdfUrl;else status.textContent='Factura generada. El navegador bloqueó la vista previa; usa el enlace del PDF.';
+    await loadAdminRequests();const latest=requests.find(x=>x.id===r.id);if(latest)showRequestDetail(latest);
+   }catch(e){if(preview)preview.close();btn.disabled=false;status.textContent=e.message;alert(e.message);}
+  };
+  $('sendReservationInvoice').onclick=async()=>{
+   const btn=$('sendReservationInvoice'),status=$('reservationInvoiceSendStatus');
+   if(!r.latestInvoiceVersion){alert('Genera primero la factura y revisa el PDF.');return;}
+   btn.disabled=true;status.textContent='Enviando factura y correo…';
+   try{
+    await api('/api/admin/requests/'+(r.dbId||r.id)+'/send-reservation-invoice',{method:'POST',body:JSON.stringify({subject:val('reservationInvoiceEmailSubject'),body:val('reservationInvoiceEmailBody')})});
+    await loadAdminRequests();const latest=requests.find(x=>x.id===r.id);if(latest)showRequestDetail(latest);
+    alert('Factura de reserva enviada correctamente.');
+   }catch(e){btn.disabled=false;status.textContent=e.message;alert(e.message);}
   };
  }
  if(needsFinalCheck){
