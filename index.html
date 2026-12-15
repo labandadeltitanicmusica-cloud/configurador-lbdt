@@ -141,6 +141,8 @@ input,select,textarea{width:100%;border:1px solid #444a51;background:#121416;col
   <button class="tabbtn" data-tab="prices">Precios y fórmulas</button>
   <button class="tabbtn" data-tab="extrasAdmin">Extras</button>
   <button class="tabbtn" data-tab="emails">Plantillas de correo</button>
+  <button class="tabbtn" data-tab="billing">Facturación</button>
+  <button class="tabbtn" data-tab="repertoire">Repertorio</button>
  </div>
  <section id="tab-requests" class="panel">
   <div class="section"><div class="num">01</div><div><h2>Peticiones recibidas</h2><p>Consulta, seguimiento y estado de las solicitudes</p></div></div>
@@ -224,9 +226,36 @@ Ambas</textarea></div>
  </section>
  <section id="tab-emails" class="panel" hidden>
   <div class="section"><div class="num">05</div><div><h2>Plantillas de correo</h2><p>Personaliza los mensajes que utilizará el configurador. Son textos base editables; antes del envío definitivo podrás revisar el mensaje de cada pareja.</p></div></div>
-  <div class="notice">Puedes utilizar estas variables: {{nombre_pareja}}, {{fecha_boda}}, {{lugar}}, {{modalidad}}, {{invitados}}, {{email}}, {{telefono}}, {{id_solicitud}}, {{base_imponible}}, {{iva}}, {{total_presupuesto}}, {{reserva}}, {{enlace_area_personal}}, {{enlace_aceptacion}} y {{enlace_datos_facturacion}}. Las variables de aceptación, importes y facturación se activarán al completar esas fases.</div>
+  <div class="notice">Puedes utilizar estas variables: {{nombre_pareja}}, {{fecha_boda}}, {{lugar}}, {{modalidad}}, {{invitados}}, {{email}}, {{telefono}}, {{id_solicitud}}, {{base_imponible}}, {{iva}}, {{total_presupuesto}}, {{reserva}}, {{numero_factura}}, {{total_reserva}}, {{iban}}, {{indicaciones_repertorio}}, {{enlace_area_personal}} y {{enlace_portal}}.</div>
   <div class="admin-grid" id="emailTemplateEditors" style="margin-top:12px"></div>
   <div class="admin-actions"><button class="primary" style="max-width:260px" id="saveEmailTemplates">Guardar plantillas de correo</button></div>
+ </section>
+ <section id="tab-billing" class="panel" hidden>
+  <div class="section"><div class="num">06</div><div><h2>Datos del emisor para facturas</h2><p>Configura estos datos una sola vez. Al emitir una factura de reserva, solo tendrás que introducir su número; el resto se rellenará desde aquí y desde los datos fiscales de los novios.</p></div></div>
+  <div class="admin-grid">
+   <div class="admin-card"><h3>Nombre o razón social *</h3><input id="issuerLegalName" maxlength="180"></div>
+   <div class="admin-card"><h3>NIF/CIF *</h3><input id="issuerTaxId" maxlength="30"></div>
+   <div class="admin-card"><h3>Dirección fiscal *</h3><input id="issuerAddress" maxlength="240"></div>
+   <div class="admin-card"><h3>Código postal *</h3><input id="issuerPostcode" maxlength="20"></div>
+   <div class="admin-card"><h3>Localidad *</h3><input id="issuerCity" maxlength="120"></div>
+   <div class="admin-card"><h3>Provincia *</h3><input id="issuerProvince" maxlength="120"></div>
+   <div class="admin-card"><h3>País *</h3><input id="issuerCountry" maxlength="80"></div>
+   <div class="admin-card"><h3>Correo de contacto *</h3><input id="issuerEmail" type="email" maxlength="180"></div>
+   <div class="admin-card"><h3>Teléfono</h3><input id="issuerPhone" maxlength="50"></div>
+   <div class="admin-card"><h3>IBAN para transferencias *</h3><input id="issuerIban" maxlength="50" autocomplete="off"></div>
+  </div>
+  <div class="admin-actions"><button class="primary" style="max-width:260px" id="saveInvoiceDetails">Guardar datos de facturación</button><span class="hint" id="invoiceSettingsStatus"></span></div>
+ </section>
+ <section id="tab-repertoire" class="panel" hidden>
+  <div class="section"><div class="num">07</div><div><h2>Catálogo de repertorio</h2><p>Aquí organizaremos las canciones que aparecerán en el selector privado después de verificar el cobro de la reserva. El catálogo se puede completar más adelante con vuestra lista real.</p></div></div>
+  <div class="admin-card">
+   <h3>Texto e indicaciones para los novios</h3>
+   <label for="repertoireIntro">Introducción</label><textarea id="repertoireIntro" rows="3">¡Vamos a preparar la música de vuestra boda! Elegid vuestros temas favoritos de la lista.</textarea>
+   <label for="repertoireInstructions" style="margin-top:8px">Indicaciones</label><textarea id="repertoireInstructions" rows="5">Revisad la lista y seleccionad las canciones que más os gusten. Si tenéis alguna petición especial, podéis dejarla en el apartado de observaciones.</textarea>
+   <label for="repertoireMax" style="margin-top:8px">Máximo de canciones seleccionables (0 = sin límite)</label><input id="repertoireMax" type="number" min="0" step="1" value="0">
+  </div>
+  <div class="admin-actions"><button class="primary" style="max-width:260px" id="saveRepertoireSettings">Guardar indicaciones</button></div>
+  <div class="admin-card" style="margin-top:14px"><h3>Canciones del catálogo</h3><p>Añade título, artista y, cuando lo tengas, el enlace de Spotify.</p><div id="repertoireEditors" class="admin-grid"></div><div class="detail-actions"><button class="secondary" id="addRepertoireSong">Añadir canción</button><button class="primary" style="width:auto;margin:0" id="saveRepertoireSongs">Guardar catálogo</button></div></div>
  </section>
 </div>
 </main>
@@ -237,6 +266,9 @@ const $=id=>document.getElementById(id), euro=n=>new Intl.NumberFormat('es-ES',{
 const priceKeys=['cocktail','bar','both','sound','km','vat','deposit','discount','longKm','diet','dietExtra','hotel','hardPct','medium','hard','tier1','tier2','tier3'];
 let prices={};
 let emailTemplates={};
+let invoiceDetails={legal_name:'',tax_id:'',address:'',postcode:'',city:'',province:'',country:'España',email:'hola@labandadeltitanic.com',phone:'',iban:''};
+let repertoireSongs=[];
+let repertoireSettings={intro:'',instructions:'',maxSelections:0};
 const emailTemplateDefs=[
  {key:'admin_new_request',title:'Aviso interno: nueva solicitud',description:'Se envía a administración cuando entra una petición.'},
  {key:'request_received',title:'Acuse de recibo y acceso privado',description:'Se envía a los novios al enviar el formulario e incluye su enlace privado.'},
@@ -247,7 +279,11 @@ const emailTemplateDefs=[
  {key:'availability_no',title:'Sin disponibilidad inicial',description:'Plantilla para comunicar que no podemos atender esa fecha antes de preparar presupuesto.'},
  {key:'availability_no_after_acceptance',title:'Sin disponibilidad tras aceptación',description:'Plantilla para comunicar que la fecha ya no está disponible tras la aceptación.'},
  {key:'portal_billing_received_admin',title:'Aviso interno: datos fiscales recibidos',description:'Notifica la recepción de los datos de facturación de los novios.'},
- {key:'invoice_details',title:'Solicitud de datos de facturación',description:'Plantilla para pedir los datos necesarios para la factura de reserva.'}
+ {key:'reservation_invoice_to_couple',title:'Envío de factura de reserva',description:'Incluye la factura PDF y las instrucciones de pago.'},
+ {key:'portal_payment_proof_received_admin',title:'Aviso interno: justificante recibido',description:'Notifica que la pareja ha subido el justificante.'},
+ {key:'payment_proof_rejected_to_couple',title:'Solicitud de nuevo justificante',description:'Explica a la pareja por qué necesita aportar otro justificante.'},
+ {key:'reservation_confirmed_repertoire',title:'Reserva confirmada y repertorio',description:'Confirma el cobro y da acceso al selector de repertorio.'},
+ {key:'invoice_details',title:'Solicitud de datos de facturación',description:'Plantilla heredada de referencia.'}
 ];
 let extrasConfig=[{name:'Extra 1',price:0},{name:'Extra 2',price:0},{name:'Extra 3',price:0},{name:'Extra 4',price:0}];
 let guestLimitExceeded=false;
@@ -328,7 +364,7 @@ $('loginForm').onsubmit=async e=>{e.preventDefault();$('loginStatus').textConten
 $('logoutAdmin').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST',body:'{}'});switchView('public');}catch(e){alert(e.message)}};
 $('connectGoogle').onclick=()=>{window.location.href='/api/admin/google/connect'};
 
-document.querySelectorAll('[data-tab]').forEach(btn=>btn.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b===btn));['requests','texts','questions','prices','extrasAdmin','emails'].forEach(t=>$('tab-'+t).hidden=t!==btn.dataset.tab)});
+document.querySelectorAll('[data-tab]').forEach(btn=>btn.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b===btn));['requests','texts','questions','prices','extrasAdmin','emails','billing','repertoire'].forEach(t=>$('tab-'+t).hidden=t!==btn.dataset.tab)});
 
 function statusMeta(r){
  const s=String(r.status||'');
