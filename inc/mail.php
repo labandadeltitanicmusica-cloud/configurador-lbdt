@@ -24,12 +24,20 @@ function default_email_templates(): array {
             'body' => "Hola {{nombre_pareja}},\n\nMuchas gracias por contar con La Banda del Titanic para vuestra celebración.\n\nOs adjuntamos el presupuesto personalizado para vuestra boda. Podéis consultar el documento y comunicar vuestra aceptación o rechazo desde vuestro espacio privado:\n{{enlace_portal}}\n\nEste presupuesto tiene una duración de 30 días desde su emisión. La fecha no quedará reservada hasta que confirmemos de nuevo la disponibilidad y se complete el proceso de reserva.\n\n¡Muchas gracias!\nLa Banda del Titanic"
         ],
         'availability_yes' => [
-            'subject' => 'Disponibilidad para vuestra boda · La Banda del Titanic',
-            'body' => "Hola {{nombre_pareja}},\n\n¡Buenas noticias! Tenemos disponibilidad para vuestra fecha, {{fecha_boda}}, en {{lugar}}.\n\nPara continuar con el proceso de reserva, necesitamos que nos facilitéis los datos de facturación a través del siguiente enlace:\n{{enlace_datos_facturacion}}\n\nLa reserva quedará formalizada cuando completemos los pasos y condiciones que os indicaremos.\n\nUn saludo,\nLa Banda del Titanic"
+            'subject' => 'Disponibilidad confirmada para vuestra boda · La Banda del Titanic',
+            'body' => "Hola {{nombre_pareja}},\n\n¡Buenas noticias! Después de volver a comprobar nuestra agenda, seguimos teniendo disponibilidad para vuestra fecha, {{fecha_boda}}, en {{lugar}}.\n\nPara continuar con la reserva, necesitamos que completéis vuestros datos de facturación desde vuestro espacio privado:\n{{enlace_portal}}\n\nLa fecha quedará cerrada cuando recibamos y verifiquemos el pago de la reserva.\n\nUn saludo,\nLa Banda del Titanic"
         ],
         'availability_no' => [
             'subject' => 'Disponibilidad para vuestra boda · La Banda del Titanic',
             'body' => "Hola {{nombre_pareja}},\n\nMuchas gracias por vuestro interés y por pensar en La Banda del Titanic.\n\nLamentablemente, no tenemos disponibilidad para vuestra fecha, {{fecha_boda}}. Sentimos no poder acompañaros en esta ocasión y os agradecemos mucho que hayáis contado con nosotros.\n\nUn abrazo,\nLa Banda del Titanic"
+        ],
+        'availability_no_after_acceptance' => [
+            'subject' => 'Actualización sobre la disponibilidad de vuestra boda · La Banda del Titanic',
+            'body' => "Hola {{nombre_pareja}},\n\nMuchas gracias por vuestra aceptación del presupuesto. Al volver a comprobar nuestra agenda, lamentablemente la fecha ya no está disponible. Sentimos mucho no poder acompañaros en esta ocasión.\n\nOs agradecemos de verdad que hayáis contado con La Banda del Titanic.\n\nUn abrazo,\nLa Banda del Titanic"
+        ],
+        'portal_billing_received_admin' => [
+            'subject' => 'Datos de facturación recibidos · {{nombre_pareja}} · {{fecha_boda}}',
+            'body' => "La pareja ha completado los datos de facturación.\n\nSolicitud: #{{id_solicitud}}\nPareja: {{nombre_pareja}}\nFecha: {{fecha_boda}}\nNombre o razón social: {{billing_legal_name}}\nNIF/CIF: {{billing_tax_id}}\nDirección: {{billing_address}}\nCódigo postal: {{billing_postcode}}\nLocalidad: {{billing_city}}\nProvincia: {{billing_province}}\nPaís: {{billing_country}}\n\nRevisa estos datos y prepara la factura de la reserva.\nÁrea personal: {{enlace_area_personal}}"
         ],
         'invoice_details' => [
             'subject' => 'Datos para la factura de reserva · La Banda del Titanic',
