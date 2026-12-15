@@ -17,7 +17,10 @@ ALTER TABLE requests
   ADD COLUMN reservation_invoice_sent_at DATETIME NULL AFTER reservation_invoice_number,
   ADD COLUMN last_action_by VARCHAR(20) NULL AFTER reservation_invoice_sent_at,
   ADD COLUMN last_action_at DATETIME NULL AFTER last_action_by,
+  ADD COLUMN customer_action_pending TINYINT(1) NOT NULL DEFAULT 0 AFTER last_action_at,
+  ADD COLUMN invoice_sheet_row INT NULL AFTER customer_action_pending,
   ADD UNIQUE KEY uq_requests_portal_token_hash (portal_token_hash),
+  ADD UNIQUE KEY uq_requests_reservation_invoice_number (reservation_invoice_number),
   ADD KEY idx_requests_quote_expires_at (quote_expires_at),
   ADD KEY idx_requests_quote_followup_at (quote_followup_at);
 
@@ -30,6 +33,7 @@ CREATE TABLE IF NOT EXISTS request_payment_proofs (
   file_size_bytes BIGINT UNSIGNED NOT NULL,
   file_sha256 CHAR(64) NOT NULL,
   verification_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+  sheet_row INT NULL,
   uploaded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   verified_at DATETIME NULL,
   verified_by VARCHAR(255) NULL,
@@ -48,6 +52,9 @@ CREATE TABLE IF NOT EXISTS request_song_selections (
   CONSTRAINT fk_song_selections_request
     FOREIGN KEY (request_id) REFERENCES requests(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Añadir puntero de sincronización para que las facturas no dupliquen filas en Sheets.
+ALTER TABLE request_documents ADD COLUMN sheet_row INT NULL AFTER drive_file_id;
 
 -- Ampliar el campo para los nuevos nombres de estado.
 ALTER TABLE requests MODIFY status VARCHAR(60) NOT NULL DEFAULT 'Solicitud recibida';
