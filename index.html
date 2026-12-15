@@ -202,8 +202,8 @@ Ambas</textarea></div>
    <div class="admin-card"><h3>Sonido e iluminación · base (€)</h3><input id="pSound" type="number"></div>
    <div class="admin-card"><h3>Desplazamiento · €/km</h3><input id="pKm" type="number" step=".01"></div>
    <div class="admin-card"><h3>IVA (%)</h3><input id="pVat" type="number"></div>
-   <div class="admin-card"><h3>Anticipo (%)</h3><input id="pDeposit" type="number"></div>
-   <div class="admin-card"><h3>Descuento anticipado (%)</h3><input id="pDiscount" type="number"></div>
+   <div class="admin-card"><h3>Reserva (%)</h3><input id="pDeposit" type="number"></div>
+   <div class="admin-card"><h3>Descuento por reserva anticipada (%)</h3><input id="pDiscount" type="number"></div>
    <div class="admin-card"><h3>Distancia larga (km)</h3><input id="pLongKm" type="number"></div>
    <div class="admin-card"><h3>Dietas principales (€)</h3><input id="pDiet" type="number"></div>
    <div class="admin-card"><h3>Suplemento dietas por disponibilidad (€)</h3><input id="pDietExtra" type="number"></div>
@@ -224,7 +224,7 @@ Ambas</textarea></div>
  </section>
  <section id="tab-emails" class="panel" hidden>
   <div class="section"><div class="num">05</div><div><h2>Plantillas de correo</h2><p>Personaliza los mensajes que utilizará el configurador. Son textos base editables; antes del envío definitivo podrás revisar el mensaje de cada pareja.</p></div></div>
-  <div class="notice">Puedes utilizar estas variables: {{nombre_pareja}}, {{fecha_boda}}, {{lugar}}, {{modalidad}}, {{invitados}}, {{email}}, {{telefono}}, {{id_solicitud}}, {{base_imponible}}, {{iva}}, {{total_presupuesto}}, {{anticipo}}, {{enlace_area_personal}}, {{enlace_aceptacion}} y {{enlace_datos_facturacion}}. Las variables de aceptación, importes y facturación se activarán al completar esas fases.</div>
+  <div class="notice">Puedes utilizar estas variables: {{nombre_pareja}}, {{fecha_boda}}, {{lugar}}, {{modalidad}}, {{invitados}}, {{email}}, {{telefono}}, {{id_solicitud}}, {{base_imponible}}, {{iva}}, {{total_presupuesto}}, {{reserva}}, {{enlace_area_personal}}, {{enlace_aceptacion}} y {{enlace_datos_facturacion}}. Las variables de aceptación, importes y facturación se activarán al completar esas fases.</div>
   <div class="admin-grid" id="emailTemplateEditors" style="margin-top:12px"></div>
   <div class="admin-actions"><button class="primary" style="max-width:260px" id="saveEmailTemplates">Guardar plantillas de correo</button></div>
  </section>
@@ -439,10 +439,10 @@ function showRequestDetail(r){
  <div class="budget-editor"><label>Base imponible</label><b id="editBase">—</b></div>
  <div class="budget-editor"><label>IVA total</label><b id="editVatAmount">—</b></div>
  <div class="budget-editor"><label>Total del presupuesto</label><b id="editTotal">—</b></div>
- <div class="group">Anticipo de reserva (${Number(prices.deposit)} % de la base imponible)</div>
- <div class="budget-editor"><label>Base del anticipo</label><b id="editDepositBase">—</b></div>
- <div class="budget-editor"><label>IVA del anticipo</label><b id="editDepositVat">—</b></div>
- <div class="budget-editor"><label>Total del anticipo</label><b id="editDeposit">—</b></div></div>
+ <div class="group">Reserva (${Number(prices.deposit)} % de la base imponible)</div>
+ <div class="budget-editor"><label>Base de la reserva</label><b id="editDepositBase">—</b></div>
+ <div class="budget-editor"><label>IVA de la reserva</label><b id="editDepositVat">—</b></div>
+ <div class="budget-editor"><label>Total de la reserva</label><b id="editDeposit">—</b></div></div>
 
  <div class="detail-actions"><button class="secondary" id="resetBudgetEdit">Rehacer presupuesto</button><button class="primary" id="saveBudgetEdit">Guardar cifras</button><button class="secondary" id="makePdf">Generar PDF y guardar versión</button></div>
  <p class="hint" id="budgetPdfStatus">${r.latestBudgetVersion?'Último PDF generado: versión '+r.latestBudgetVersion+'. '+(r.budgetMatchesPdf?'Las cifras coinciden.':'Las cifras han cambiado; genera una nueva versión.'):'Todavía no hay un PDF generado para esta solicitud.'}</p>
