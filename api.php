@@ -66,7 +66,7 @@ function finish_request(array $b): array {
             'email'=>$row['email'],'telefono'=>$row['phone'],'invitados'=>$row['guests'],
             'modalidad'=>$row['performance'],'id_solicitud'=>$id,
             'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/',
-            'enlace_portal'=>rtrim((string)cfg('app_url',''),'/').'/?portal='.$portalToken
+            'enlace_portal'=>rtrim((string)cfg('app_url',''),'/').'/#portal='.$portalToken
         ];
         $subject=render_email_template((string)($tpl['subject']??'Hemos recibido vuestra solicitud · La Banda del Titanic'),$vars);
         $body=render_email_template((string)($tpl['body']??'Hola {{nombre_pareja}}, hemos recibido vuestra solicitud. Consultadla aquí: {{enlace_portal}}'),$vars);
@@ -403,18 +403,23 @@ try {
         if(!hash_equals((string)$doc['file_hash'],hash('sha256',$pdf)))out(['error'=>'No se ha podido validar la versión del PDF. Genera de nuevo el documento.'],409);
         $subject=clean_s($b['subject']??'',200);$body=clean_s($b['body']??'',8000);
         if(!$subject||!$body)out(['error'=>'El asunto y el mensaje del correo son obligatorios.'],400);
+        $portalToken=bin2hex(random_bytes(32));
         $variables=[
             'nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),
             'lugar'=>$row['venue'],'provincia'=>lbdt_province_from_venue((string)$row['venue']),
             'email'=>$row['email'],'telefono'=>$row['phone'],'invitados'=>$row['guests'],
             'modalidad'=>$row['performance'],'id_solicitud'=>$id,
-            'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/'
+            'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/',
+            'enlace_portal'=>rtrim((string)cfg('app_url',''),'/').'/#portal='.$portalToken
         ];
         $sent=send_templated_email('budget_to_couple',(string)$row['email'],$variables,
             ['subject'=>$subject,'body'=>$body],
             [['filename'=>$doc['filename'],'mime'=>'application/pdf','content'=>$pdf]]
         );
         if(!$sent)out(['error'=>'El servidor SMTP no está configurado o no ha enviado el correo.'],503);
+        // El enlace nuevo se activa solo después de confirmar el envío SMTP.
+        $tokenUpdate=db()->prepare('UPDATE requests SET portal_token_hash=?,portal_token_created_at=UTC_TIMESTAMP() WHERE id=?');
+        $tokenUpdate->execute([hash('sha256',$portalToken),$id]);
         $driveMailId=null;
         try{
             $folder=google_ensure_request_folder($row);
