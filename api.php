@@ -269,7 +269,7 @@ try {
             'venue'=>$row['venue'],'status'=>$row['status'],'quote_sent_at'=>$row['quote_sent_at'],
             'quote_expires_at'=>$row['quote_expires_at'],'has_budget'=>(bool)$latest,
             'budget_version'=>$latest?(int)$latest['version_no']:null,
-            'can_respond'=>$canRespond
+            'can_respond'=>$canRespond,'billing_received'=>!empty($row['billing_json'])
         ]);
     }
     if($path==='portal/budget.pdf'&&$method==='GET'){
@@ -312,6 +312,54 @@ try {
     }
 
     if($path==='requests'&&$method==='POST'){if(!rate_ok('request',12,3600))out(['error'=>'Se ha alcanzado el límite temporal de solicitudes.'],429);try{$res=finish_request($b);out($res,201);}catch(InvalidArgumentException $e){out(['error'=>$e->getMessage()],400);}}
+
+    if($path==='portal/billing-details'&&$method==='POST'){
+        $token=clean_s($b['token']??'',64);$row=lbdt_find_request_by_portal_token($token);if(!$row)out(['error'=>'El enlace privado no es válido.'],404);
+        if((string)$row['status']!=='Disponibilidad confirmada')out(['error'=>'Primero debemos confirmar la disponibilidad de la fecha. Actualizad el espacio privado.'],409);
+        $incoming=$b['billing']??[];if(!is_array($incoming))out(['error'=>'Los datos de facturación no son válidos.'],400);
+        $billing=[
+            'legal_name'=>clean_s($incoming['legal_name']??'',180),
+            'tax_id'=>clean_s($incoming['tax_id']??'',30),
+            'address'=>clean_s($incoming['address']??'',240),
+            'postcode'=>clean_s($incoming['postcode']??'',20),
+            'city'=>clean_s($incoming['city']??'',120),
+            'province'=>clean_s($incoming['province']??'',120),
+            'country'=>clean_s($incoming['country']??'España',80)
+        ];
+        foreach(['legal_name'=>'Nombre o razón social','tax_id'=>'NIF/CIF','address'=>'Dirección fiscal','postcode'=>'Código postal','city'=>'Localidad','province'=>'Provincia','country'=>'País'] as $key=>$label){
+            if($billing[$key]==='')out(['error'=>'Completa el campo obligatorio: '.$label.'.'],400);
+        }
+        $id=(int)$row['id'];
+        $u=db()->prepare("UPDATE requests SET billing_json=?,status='Datos de facturación recibidos',last_action_by='couple',last_action_at=UTC_TIMESTAMP() WHERE id=? AND status='Disponibilidad confirmada'");
+        $u->execute([json_encode($billing,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$id]);
+        if($u->rowCount()<1)out(['error'=>'Los datos ya se han recibido o la solicitud ha cambiado de estado. Actualizad la página.'],409);
+        request_event($id,'billing_details_received','La pareja ha enviado sus datos de facturación desde el espacio privado.',['billing'=>$billing],'Pareja');
+        $updated=get_request_row($id)??$row;
+        $mailSent=false;
+        try{
+            $templates=get_email_templates();$tpl=$templates['portal_billing_received_admin']??[];
+            $vars=[
+                'nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),
+                'lugar'=>$row['venue'],'id_solicitud'=>$id,'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/',
+                'billing_legal_name'=>$billing['legal_name'],'billing_tax_id'=>$billing['tax_id'],
+                'billing_address'=>$billing['address'],'billing_postcode'=>$billing['postcode'],
+                'billing_city'=>$billing['city'],'billing_province'=>$billing['province'],'billing_country'=>$billing['country']
+            ];
+            $subject=render_email_template((string)($tpl['subject']??'Datos de facturación recibidos · '.$row['couple_name']),$vars);
+            $body=render_email_template((string)($tpl['body']??'Se han recibido los datos de facturación de la solicitud #'.$id.'.'),$vars);
+            $adminEmail=(string)cfg('admin_email',cfg('mail_to',''));
+            $mailSent=smtp_send_message($adminEmail,$subject,$body,(string)$row['email']);
+            if($mailSent){
+                $driveMailId=lbdt_archive_portal_email($updated,'Aviso-datos-facturacion-recibidos.txt',$subject,$body);
+                $emailId=lbdt_record_email($id,'portal_billing_received_admin',$adminEmail,$subject,$body,$driveMailId,null,'Sistema');
+                request_event($id,'billing_admin_notified','Administración notificada de la recepción de los datos de facturación.',['email_id'=>$emailId,'drive_file_id'=>$driveMailId],'Sistema');
+            }else{
+                request_event($id,'billing_admin_notification_pending','Los datos fiscales están guardados, pero no se pudo enviar el aviso por correo a administración.',['recipient'=>$adminEmail],'Sistema');
+            }
+        }catch(Throwable $e){error_log('Billing details notification request '.$id.': '.$e->getMessage());}
+        try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets billing details sync request '.$id.': '.$e->getMessage());}
+        out(['ok'=>true,'status'=>'Datos de facturación recibidos','adminEmailSent'=>$mailSent]);
+    }
 
     if(str_starts_with($path,'admin/'))admin_required();
     if($path==='admin/requests'&&$method==='GET'){
@@ -374,6 +422,45 @@ try {
         lbdt_set_request_status($id,'Fecha no disponible','initial_availability_no','Respuesta de no disponibilidad enviada; no se ha generado presupuesto.',['email_id'=>$emailId,'drive_file_id'=>$driveMailId],'admin');
         $updated=get_request_row($id);if($updated){try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets no-availability sync request '.$id.': '.$e->getMessage());}}
         out(['ok'=>true,'sent'=>true,'status'=>'Fecha no disponible','driveEmailSaved'=>(bool)$driveMailId]);
+    }
+
+    if(preg_match('#^admin/requests/(\\d+)/availability/(final-yes|final-no)$#',$path,$m)&&$method==='POST'){
+        $id=(int)$m[1];$action=$m[2];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
+        if((string)$row['status']!=='Presupuesto aceptado')out(['error'=>'Esta segunda comprobación solo está disponible después de que la pareja acepte el presupuesto.'],409);
+        $subject=clean_s($b['subject']??'',200);$body=clean_s($b['body']??'',8000);
+        if(!$subject||!$body)out(['error'=>'El asunto y el mensaje son obligatorios.'],400);
+        $portalToken=null;$templateKey=$action==='final-yes'?'availability_yes':'availability_no_after_acceptance';
+        $vars=[
+            'nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),
+            'lugar'=>$row['venue'],'provincia'=>lbdt_province_from_venue((string)$row['venue']),
+            'email'=>$row['email'],'telefono'=>$row['phone'],'invitados'=>$row['guests'],
+            'modalidad'=>$row['performance'],'id_solicitud'=>$id,
+            'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/'
+        ];
+        if($action==='final-yes'){
+            $portalToken=bin2hex(random_bytes(32));
+            $vars['enlace_portal']=rtrim((string)cfg('app_url',''),'/').'/#portal='.$portalToken;
+            $vars['enlace_datos_facturacion']=$vars['enlace_portal'];
+        }
+        $sent=send_templated_email($templateKey,(string)$row['email'],$vars,['subject'=>$subject,'body'=>$body]);
+        if(!$sent)out(['error'=>'El servidor SMTP no está configurado o no ha enviado el correo.'],503);
+        if($portalToken!==null){
+            $tokenUpdate=db()->prepare('UPDATE requests SET portal_token_hash=?,portal_token_created_at=UTC_TIMESTAMP() WHERE id=?');
+            $tokenUpdate->execute([hash('sha256',$portalToken),$id]);
+        }
+        $driveMailId=lbdt_archive_portal_email($row,$action==='final-yes'?'Correo-disponibilidad-confirmada.txt':'Correo-fecha-no-disponible-tras-aceptacion.txt',$subject,$body);
+        $emailId=lbdt_record_email($id,$templateKey,(string)$row['email'],$subject,$body,$driveMailId,null,(string)($_SESSION['admin']['email']??'Sistema'));
+        if($action==='final-yes'){
+            $u=db()->prepare('UPDATE requests SET availability_final=1,availability_final_checked_at=UTC_TIMESTAMP() WHERE id=?');$u->execute([$id]);
+            lbdt_set_request_status($id,'Disponibilidad confirmada','final_availability_yes','Disponibilidad comprobada de nuevo y confirmada a la pareja.',['email_id'=>$emailId,'drive_file_id'=>$driveMailId],'admin');
+            $newStatus='Disponibilidad confirmada';
+        }else{
+            $u=db()->prepare('UPDATE requests SET availability_final=0,availability_final_checked_at=UTC_TIMESTAMP() WHERE id=?');$u->execute([$id]);
+            lbdt_set_request_status($id,'Fecha no disponible tras aceptación','final_availability_no','La fecha dejó de estar disponible después de que la pareja aceptara el presupuesto.',['email_id'=>$emailId,'drive_file_id'=>$driveMailId],'admin');
+            $newStatus='Fecha no disponible tras aceptación';
+        }
+        $updated=get_request_row($id);if($updated){try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets final availability sync request '.$id.': '.$e->getMessage());}}
+        out(['ok'=>true,'sent'=>true,'status'=>$newStatus,'driveEmailSaved'=>(bool)$driveMailId]);
     }
 
     if(preg_match('#^admin/requests/(\d+)/status$#',$path,$m)&&$method==='PUT'){
