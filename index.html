@@ -340,6 +340,10 @@ function showRequestDetail(r){
   selectedExtraItems=extrasConfig.filter(x=>names.includes(String(x.name??''))).map(x=>({name:String(x.name),price:Math.max(0,Number(x.price)||0)}));
  }
  const extraItemsTotal=selectedExtraItems.reduce((sum,x)=>sum+x.price,0);
+ if(extraItemsTotal>0&&Number(r.budgetLines.extras||0)<=0){
+  r.budgetLines.extras=extraItemsTotal;
+  r.originalBudgetLines={...(r.originalBudgetLines||{}),extras:extraItemsTotal};
+ }
  const extraDetailsHtml=selectedExtrasText&&selectedExtrasText!=='No se requieren'
   ? (selectedExtraItems.length
     ? `<p style="grid-column:1/-1"><b>Extras seleccionados:</b><br>${selectedExtraItems.map(x=>safeText(x.name)+' · '+safeText(euro(x.price))).join('<br>')}<br><b>Total extras:</b> ${safeText(euro(extraItemsTotal))}</p>`
