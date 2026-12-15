@@ -9,19 +9,19 @@ function default_email_templates(): array {
         ],
         'request_received' => [
             'subject' => 'Hemos recibido vuestra solicitud · La Banda del Titanic',
-            'body' => "Hola {{nombre_pareja}},\\n\\n¡Gracias por pensar en La Banda del Titanic para vuestra celebración! Hemos recibido correctamente vuestra solicitud para el {{fecha_boda}} en {{lugar}}.\\n\\nVamos a revisar los detalles y comprobar nuestra disponibilidad. Os responderemos personalmente. Este mensaje no es un presupuesto ni supone la reserva de la fecha.\\n\\nPodéis consultar el estado de vuestra solicitud desde este enlace privado:\\n{{enlace_portal}}\\n\\nUn saludo,\\nLa Banda del Titanic"
+            'body' => "Hola {{nombre_pareja}},\n\n¡Gracias por pensar en La Banda del Titanic para vuestra celebración! Hemos recibido correctamente vuestra solicitud para el {{fecha_boda}} en {{lugar}}.\n\nVamos a revisar los detalles y comprobar nuestra disponibilidad. Os responderemos personalmente. Este mensaje no es un presupuesto ni supone la reserva de la fecha.\n\nPodéis consultar el estado de vuestra solicitud desde este enlace privado:\n{{enlace_portal}}\n\nUn saludo,\nLa Banda del Titanic"
         ],
         'portal_quote_accepted_admin' => [
             'subject' => 'Presupuesto aceptado · {{nombre_pareja}} · {{fecha_boda}}',
-            'body' => "La pareja ha aceptado el presupuesto.\\n\\nSolicitud: #{{id_solicitud}}\\nPareja: {{nombre_pareja}}\\nFecha: {{fecha_boda}}\\nLugar: {{lugar}}\\n\\nDebes volver a comprobar personalmente la disponibilidad antes de confirmar la fecha y solicitar los datos de facturación.\\n\\nÁrea personal: {{enlace_area_personal}}"
+            'body' => "La pareja ha aceptado el presupuesto.\n\nSolicitud: #{{id_solicitud}}\nPareja: {{nombre_pareja}}\nFecha: {{fecha_boda}}\nLugar: {{lugar}}\n\nDebes volver a comprobar personalmente la disponibilidad antes de confirmar la fecha y solicitar los datos de facturación.\n\nÁrea personal: {{enlace_area_personal}}"
         ],
         'portal_quote_rejected_admin' => [
             'subject' => 'Presupuesto rechazado · {{nombre_pareja}} · {{fecha_boda}}',
-            'body' => "La pareja ha rechazado el presupuesto.\\n\\nSolicitud: #{{id_solicitud}}\\nPareja: {{nombre_pareja}}\\nFecha: {{fecha_boda}}\\nLugar: {{lugar}}\\n\\nEl expediente queda marcado como rechazado.\\n\\nÁrea personal: {{enlace_area_personal}}"
+            'body' => "La pareja ha rechazado el presupuesto.\n\nSolicitud: #{{id_solicitud}}\nPareja: {{nombre_pareja}}\nFecha: {{fecha_boda}}\nLugar: {{lugar}}\n\nEl expediente queda marcado como rechazado.\n\nÁrea personal: {{enlace_area_personal}}"
         ],
         'budget_to_couple' => [
-            'subject' => 'Vuestra propuesta · La Banda del Titanic',
-            'body' => "Hola {{nombre_pareja}},\n\nMuchas gracias por contar con La Banda del Titanic para vuestra celebración.\n\nOs adjuntamos la propuesta personalizada para vuestra boda. En el documento encontraréis el detalle de los servicios y las condiciones económicas.\n\nCuando la hayáis revisado, podéis comunicarnos vuestra conformidad mediante el enlace incluido en este correo. La fecha no quedará reservada hasta que confirmemos la disponibilidad y completemos el proceso de reserva.\n\n¡Muchas gracias!\nLa Banda del Titanic"
+            'subject' => 'Vuestro presupuesto · La Banda del Titanic',
+            'body' => "Hola {{nombre_pareja}},\\n\\nMuchas gracias por contar con La Banda del Titanic para vuestra celebración.\\n\\nOs adjuntamos el presupuesto personalizado para vuestra boda. Podéis consultar el documento y comunicar vuestra aceptación o rechazo desde vuestro espacio privado:\\n{{enlace_portal}}\\n\\nEste presupuesto tiene una duración de 30 días desde su emisión. La fecha no quedará reservada hasta que confirmemos de nuevo la disponibilidad y se complete el proceso de reserva.\\n\\n¡Muchas gracias!\\nLa Banda del Titanic"
         ],
         'availability_yes' => [
             'subject' => 'Disponibilidad para vuestra boda · La Banda del Titanic',
@@ -45,13 +45,6 @@ function get_email_templates(): array {
     // Actualiza el asunto inicial antiguo sin sobrescribir una personalización del administrador.
     if (($templates['admin_new_request']['subject'] ?? '') === 'Nueva solicitud de presupuesto · {{nombre_pareja}}') {
         $templates['admin_new_request']['subject'] = $defaults['admin_new_request']['subject'];
-    }
-    if (isset($templates['budget_to_couple']['body'])) {
-        $templates['budget_to_couple']['body'] = str_replace(
-            'mediante el enlace incluido en este correo.',
-            'respondiendo a este correo e indicándonos si aceptáis o rechazáis la propuesta.',
-            (string)$templates['budget_to_couple']['body']
-        );
     }
     return $templates;
 }
