@@ -325,8 +325,54 @@ async function saveSetting(key,value){return api('/api/admin/settings/'+key,{met
 function readTextSettings(){return {title:val('editTitle'),intro:val('editIntro'),access:val('editAccess'),sound:val('editSound'),schedule:val('editSchedule'),submit:val('editSubmit')}}
 function readQuestionSettings(){return Object.fromEntries(['qCouple','qOrganizer','qEmail','qPhone','qDate','qTime','qVenue','qGuests','qSpace','qAccess','qAvailability','qAct','optsSpace','optsAvailability','optsAccess','optsAct','descAccess1','descAccess2','descAccess3'].map(id=>[id,val(id)]))}
 function readPriceSettings(){return Object.fromEntries(priceKeys.map(k=>[k,Number(val('p'+k[0].toUpperCase()+k.slice(1)))||0]))}
-async function loadPersistentSettings(){const c=await api('/api/admin/settings');if(c.prices){prices={...c.prices};loadPriceInputs()}if(Array.isArray(c.extras)){extrasConfig=c.extras;renderExtrasAdmin();renderPublicExtras()}if(c.texts){const map={editTitle:'title',editIntro:'intro',editAccess:'access',editSound:'sound',editSchedule:'schedule',editSubmit:'submit'};for(const [id,k] of Object.entries(map))if(c.texts[k]!=null&&$(id))$(id).value=c.texts[k];applyTexts()}if(c.questions){for(const [id,v] of Object.entries(c.questions))if($(id))$(id).value=v;applyQuestionSettings()}await loadEmailTemplates();calc()}
+async function loadPersistentSettings(){
+ const c=await api('/api/admin/settings');
+ if(c.prices){prices={...c.prices};loadPriceInputs()}
+ if(Array.isArray(c.extras)){extrasConfig=c.extras;renderExtrasAdmin();renderPublicExtras()}
+ if(c.texts){const map={editTitle:'title',editIntro:'intro',editAccess:'access',editSound:'sound',editSchedule:'schedule',editSubmit:'submit'};for(const [id,k] of Object.entries(map))if(c.texts[k]!=null&&$(id))$(id).value=c.texts[k];applyTexts()}
+ if(c.questions){for(const [id,v] of Object.entries(c.questions))if($(id))$(id).value=v;applyQuestionSettings()}
+ invoiceDetails={...invoiceDetails,...(c.invoice_details||{})};loadInvoiceSettings();
+ repertoireSettings={...repertoireSettings,...(c.repertoire_settings||{})};repertoireSongs=Array.isArray(c.repertoire)?c.repertoire:[];
+ loadRepertoireSettings();renderRepertoireAdmin();
+ await loadEmailTemplates();calc();
+}
 async function loadEmailTemplates(){const data=await api('/api/admin/email-templates');emailTemplates=data.templates||{};renderEmailTemplates();}
+function loadInvoiceSettings(){
+ const map={issuerLegalName:'legal_name',issuerTaxId:'tax_id',issuerAddress:'address',issuerPostcode:'postcode',issuerCity:'city',issuerProvince:'province',issuerCountry:'country',issuerEmail:'email',issuerPhone:'phone',issuerIban:'iban'};
+ for(const [id,key] of Object.entries(map))if($(id))$(id).value=invoiceDetails[key]??'';
+}
+function readInvoiceSettings(){
+ return {legal_name:val('issuerLegalName').trim(),tax_id:val('issuerTaxId').trim(),address:val('issuerAddress').trim(),postcode:val('issuerPostcode').trim(),city:val('issuerCity').trim(),province:val('issuerProvince').trim(),country:val('issuerCountry').trim(),email:val('issuerEmail').trim(),phone:val('issuerPhone').trim(),iban:val('issuerIban').trim()};
+}
+$('saveInvoiceDetails').onclick=async()=>{
+ invoiceDetails=readInvoiceSettings();
+ try{await saveSetting('invoice_details',invoiceDetails);$('invoiceSettingsStatus').textContent='Datos del emisor guardados. Se utilizarán para las próximas facturas.';}
+ catch(e){$('invoiceSettingsStatus').textContent='No se pudieron guardar: '+e.message;}
+};
+function loadRepertoireSettings(){
+ if($('repertoireIntro'))$('repertoireIntro').value=repertoireSettings.intro||'';
+ if($('repertoireInstructions'))$('repertoireInstructions').value=repertoireSettings.instructions||'';
+ if($('repertoireMax'))$('repertoireMax').value=Number(repertoireSettings.maxSelections)||0;
+}
+function renderRepertoireAdmin(){
+ const host=$('repertoireEditors');if(!host)return;host.innerHTML='';
+ repertoireSongs.forEach((song,i)=>{
+  const card=document.createElement('div');card.className='admin-card';
+  card.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3>Canción '+(i+1)+'</h3><button type="button" class="secondary" data-remove-song="'+i+'">Eliminar</button></div><label>Título</label><input data-song-title="'+i+'" maxlength="160" value="'+safeText(song.title||'')+'"><label style="margin-top:8px">Artista</label><input data-song-artist="'+i+'" maxlength="160" value="'+safeText(song.artist||'')+'"><label style="margin-top:8px">Enlace de Spotify (opcional)</label><input data-song-url="'+i+'" maxlength="500" value="'+safeText(song.spotify_url||'')+'">';
+  host.appendChild(card);
+ });
+ document.querySelectorAll('[data-remove-song]').forEach(btn=>btn.onclick=()=>{repertoireSongs.splice(Number(btn.dataset.removeSong),1);renderRepertoireAdmin()});
+}
+$('saveRepertoireSettings').onclick=async()=>{
+ repertoireSettings={intro:val('repertoireIntro').trim(),instructions:val('repertoireInstructions').trim(),maxSelections:Math.max(0,Number(val('repertoireMax'))||0)};
+ try{await saveSetting('repertoire_settings',repertoireSettings);alert('Indicaciones de repertorio guardadas.');}catch(e){alert(e.message)}
+};
+$('addRepertoireSong').onclick=()=>{repertoireSongs.push({id:'song-'+Date.now()+'-'+Math.random().toString(16).slice(2,7),title:'',artist:'',spotify_url:'',enabled:true});renderRepertoireAdmin()};
+$('saveRepertoireSongs').onclick=async()=>{
+ const next=repertoireSongs.map((song,i)=>({id:String(song.id||('song-'+(i+1))),title:document.querySelector('[data-song-title="'+i+'"]')?.value.trim()||'',artist:document.querySelector('[data-song-artist="'+i+'"]')?.value.trim()||'',spotify_url:document.querySelector('[data-song-url="'+i+'"]')?.value.trim()||'',enabled:song.enabled!==false})).filter(song=>song.title&&song.artist);
+ try{await saveSetting('repertoire',next);repertoireSongs=next;renderRepertoireAdmin();alert('Catálogo de canciones guardado.');}catch(e){alert(e.message)}
+};
+
 function renderEmailTemplates(){
  const host=$('emailTemplateEditors');if(!host)return;host.innerHTML='';
  emailTemplateDefs.forEach(def=>{
