@@ -143,8 +143,8 @@ input,select,textarea{width:100%;border:1px solid #444a51;background:#121416;col
    <div class="section"><div class="num">05</div><div><h2>Extras y observaciones</h2><p>Completad vuestra propuesta</p></div></div>
    <div class="extras" id="publicExtras"></div>
    <div class="field" style="margin-top:13px"><label for="notes">Observaciones (opcional)</label><textarea id="notes" placeholder="¿Hay algo más que debamos saber?"></textarea></div>
-   <div class="notice">Al enviar, registraremos vuestra solicitud para revisarla personalmente. La fecha no quedará reservada hasta confirmar disponibilidad y aceptar la propuesta.</div>
-   <button class="primary" id="submit">Obtener presupuesto y disponibilidad de la fecha</button><div class="status" id="status" role="status"></div>
+   <div class="notice">Al enviar, registraremos vuestra solicitud y comprobaremos personalmente la disponibilidad. La fecha solo quedará reservada cuando confirmemos que sigue libre y recibamos el pago de la reserva.</div>
+   <button class="primary" id="submit">Enviar solicitud</button><div class="status" id="status" role="status"></div>
   </section>
  </div>
  </div>
@@ -177,7 +177,7 @@ input,select,textarea{width:100%;border:1px solid #444a51;background:#121416;col
    <div class="admin-card"><h3>Aviso de acceso</h3><textarea id="editAccess">Es muy importante valorar de forma realista el acceso para poder cumplir debidamente con los horarios establecidos.</textarea></div>
    <div class="admin-card"><h3>Aviso de montaje</h3><textarea id="editSound">Tened en cuenta que el montaje implica la prueba de sonido imprescindible para la actuación.</textarea></div>
    <div class="admin-card"><h3>Texto de horarios orientativos</h3><textarea id="editSchedule">Horarios orientativos a día de hoy teniendo en cuenta el planteamiento.</textarea></div>
-   <div class="admin-card"><h3>Texto del botón de envío</h3><input id="editSubmit" value="Obtener presupuesto y disponibilidad de la fecha"></div>
+   <div class="admin-card"><h3>Texto del botón de envío</h3><input id="editSubmit" value="Enviar solicitud"></div>
   </div>
   <div class="admin-actions"><button class="primary" style="max-width:240px" id="saveTexts">Guardar y aplicar textos</button></div>
  </section>
@@ -349,7 +349,12 @@ async function loadPersistentSettings(){
  const c=await api('/api/admin/settings');
  if(c.prices){prices={...c.prices};loadPriceInputs()}
  if(Array.isArray(c.extras)){extrasConfig=c.extras;renderExtrasAdmin();renderPublicExtras()}
- if(c.texts){const map={editTitle:'title',editIntro:'intro',editAccess:'access',editSound:'sound',editSchedule:'schedule',editSubmit:'submit'};for(const [id,k] of Object.entries(map))if(c.texts[k]!=null&&$(id))$(id).value=c.texts[k];applyTexts()}
+ if(c.texts){
+  if(c.texts.submit==='Obtener presupuesto y disponibilidad de la fecha')c.texts.submit='Enviar solicitud';
+  const map={editTitle:'title',editIntro:'intro',editAccess:'access',editSound:'sound',editSchedule:'schedule',editSubmit:'submit'};
+  for(const [id,k] of Object.entries(map))if(c.texts[k]!=null&&$(id))$(id).value=c.texts[k];
+  applyTexts();
+ }
  if(c.questions){for(const [id,v] of Object.entries(c.questions))if($(id))$(id).value=v;applyQuestionSettings()}
  invoiceDetails={...invoiceDetails,...(c.invoice_details||{})};loadInvoiceSettings();
  repertoireSettings={...repertoireSettings,...(c.repertoire_settings||{})};repertoireSongs=Array.isArray(c.repertoire)?c.repertoire:[];
