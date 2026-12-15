@@ -227,6 +227,17 @@ function pdf_spanish_date(string $value): string {
     return (int)$date->format('j').' de '.$months[(int)$date->format('n')].' de '.$date->format('Y');
 }
 function make_budget_pdf(array $request, array $budget): string {
+    $extraItems = pdf_selected_extra_items($request, $budget);
+    $savedExtras = (float)($budget['extras'] ?? 0);
+    if ($savedExtras <= 0 && $extraItems) {
+        $inferredExtras = array_sum(array_map(static fn($item) => (float)($item[1] ?? 0), $extraItems));
+        if ($inferredExtras > 0) {
+            $budget['extras'] = $inferredExtras;
+            if (isset($budget['base']) && is_numeric($budget['base'])) {
+                $budget['base'] = (float)$budget['base'] + $inferredExtras;
+            }
+        }
+    }
     $base = max(0, (float)($budget['base'] ?? (
         (float)($budget['band']??0)+(float)($budget['sound']??0)+(float)($budget['travel']??0)+
         (float)($budget['log']??0)+(float)($budget['diet']??0)+(float)($budget['hotel']??0)+
@@ -256,7 +267,6 @@ function make_budget_pdf(array $request, array $budget): string {
     $guestCount = (int)($request['guests'] ?? ($formData['Invitados'] ?? 0));
     $spaceType = trim((string)($request['space_type'] ?? ($formData['Tipo de espacio'] ?? '')));
     $spaceLabel = stripos($spaceType, 'exterior') === 0 ? 'Exterior' : 'Interior';
-    $extraItems = pdf_selected_extra_items($request, $budget);
     $documentTitle = 'Presupuesto para '.$couple.' - '.$date;
 
     $cmd = '';
