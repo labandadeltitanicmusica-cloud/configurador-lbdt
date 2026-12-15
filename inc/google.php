@@ -64,6 +64,25 @@ function google_resource_setup(): array {
     db_put_setting('google_drive_root_folder_id',$root);db_put_setting('google_sheet_id',$sheet);
     return ['root'=>$root,'sheet'=>$sheet];
 }
+function google_upload_binary(string $folder,string $filename,string $mime,string $content): ?string {
+    if(!preg_match('#^[a-z0-9.+-]+/[a-z0-9.+-]+$#i',$mime))throw new InvalidArgumentException('Tipo MIME no válido.');
+    $token=google_access_token();$boundary='lbdt_boundary_'.bin2hex(random_bytes(8));
+    $metadata=json_encode(['name'=>$filename,'mimeType'=>$mime,'parents'=>[$folder]],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+    $body="--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n--$boundary\r\nContent-Type: $mime\r\n\r\n".$content."\r\n--$boundary--";
+    $url='https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
+    $headers=['Authorization: Bearer '.$token,'Content-Type: multipart/related; boundary='.$boundary];
+    if(function_exists('curl_init')){
+        $ch=curl_init($url);curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>$headers,CURLOPT_TIMEOUT=>45]);
+        $raw=curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);$err=curl_error($ch);curl_close($ch);
+        if($raw===false)throw new RuntimeException('Error al subir el archivo a Drive: '.$err);
+    }else{
+        $ctx=stream_context_create(['http'=>['method'=>'POST','header'=>implode("\r\n",$headers),'content'=>$body,'timeout'=>45,'ignore_errors'=>true]]);
+        $raw=file_get_contents($url,false,$ctx);$status=0;foreach($http_response_header??[] as $h)if(preg_match('/^HTTP\/\S+\s+(\d+)/',$h,$m))$status=(int)$m[1];
+    }
+    $d=json_decode((string)$raw,true);if($status<200||$status>=300)throw new RuntimeException('Google Drive no pudo guardar el archivo.');
+    return $d['id']??null;
+}
+
 function google_upload_pdf(string $folder,string $filename,string $pdf): ?string {
     $token=google_access_token();$boundary='lbdt_boundary_'.bin2hex(random_bytes(8));$metadata=json_encode(['name'=>$filename,'mimeType'=>'application/pdf','parents'=>[$folder]],JSON_UNESCAPED_UNICODE);$body="--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n--$boundary\r\nContent-Type: application/pdf\r\n\r\n".$pdf."\r\n--$boundary--";
     $url='https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';$headers=['Authorization: Bearer '.$token,'Content-Type: multipart/related; boundary='.$boundary];
