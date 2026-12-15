@@ -34,6 +34,8 @@ jobs:
           php -l inc/invoice.php
           php -l inc/mail.php
           php -l inc/google.php
+      - name: Validar sintaxis del mantenimiento Cron
+        run: php -l cron-expire-quotes.php
       - name: Validar sintaxis JavaScript del configurador
         run: |
           python3 - <<'PY'
@@ -81,7 +83,7 @@ jobs:
           from pathlib import Path
           sql = Path("sql/migrations/002_reservation_workflow.sql").read_text(encoding="utf-8")
           required = [
-              "portal_token_hash", "quote_expires_at", "quote_followup_at",
+              "portal_token_hash", "quote_expires_at", "quote_followup_at", "quote_followup_notified_at",
               "availability_final", "billing_json", "reservation_invoice_number",
               "request_payment_proofs", "request_song_selections",
               "customer_action_pending", "INTERVAL 30 DAY", "INTERVAL 90 DAY"
@@ -105,6 +107,7 @@ jobs:
           mkdir -p entrega/inc entrega/sql/migrations entrega/docs
           cp index.html entrega/
           cp api.php entrega/
+          cp cron-expire-quotes.php entrega/
           cp inc/pdf.php entrega/inc/
           cp inc/invoice.php entrega/inc/
           cp inc/mail.php entrega/inc/
@@ -117,6 +120,7 @@ jobs:
           CONTENIDO QUE SE SUSTITUYE O AÑADE
           - index.html
           - api.php
+          - cron-expire-quotes.php
           - inc/pdf.php
           - inc/invoice.php (archivo nuevo)
           - inc/mail.php (plantillas nuevas; el transporte SMTP se conserva)
@@ -156,8 +160,15 @@ jobs:
           - Prueba el flujo con solicitudes de prueba antes de usarlo con parejas reales.
           - La fecha solo pasa a verde cuando administración verifica el ingreso real; subir un justificante no confirma el cobro.
 
+          TAREA CRON PARA CADUCIDAD Y SEGUIMIENTO
+          Para que los estados cambien sin depender de que alguien abra el área personal, crea una tarea Cron diaria en Hostinger que ejecute:
+          php /home/USUARIO/domains/configurador.labandadeltitanic.com/public_html/cron-expire-quotes.php
+          Sustituye USUARIO por la ruta real de tu cuenta Hostinger. Puedes elegir una frecuencia diaria (por ejemplo, cada hora) para que los cambios se reflejen con poca demora.
+          El script solo funciona mediante PHP CLI y no es una URL pública.
+          Si todavía no configuras la tarea Cron, la caducidad también se procesa cuando se abre el área personal de administración o el portal privado.
+
           IMPORTANTE
-          Este paquete no modifica config.php ni config.local.php, y no envía automáticamente recordatorios de caducidad.
+          Este paquete no modifica config.php ni config.local.php y no envía correos automáticos de recordatorio.
           La validez del presupuesto empieza al enviarse el correo con PDF.
           EOF
       - name: Crear ZIP de actualización
