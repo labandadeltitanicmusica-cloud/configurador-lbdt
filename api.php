@@ -287,7 +287,23 @@ try {
         $proof->execute([(int)$row['id']]);$latestProof=$proof->fetch()?:null;
         $canRespond=($row['status']==='Presupuesto enviado' && !empty($row['quote_expires_at']));
         $canUploadProof=in_array((string)$row['status'],['Factura de reserva enviada','Justificante pendiente de corrección'],true) && !empty($row['reservation_invoice_sent_at']);
-        $invoiceData=$latestInvoice?db_json((static function()use($row){$q=db()->prepare("SELECT content_json FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");$q->execute([(int)$row['id']]);return $q->fetchColumn();})()):[];
+        $invoiceData=[];
+        if($latestInvoice){
+            $invoiceContent=db()->prepare("SELECT content_json FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");
+            $invoiceContent->execute([(int)$row['id']]);$invoiceData=db_json($invoiceContent->fetchColumn());
+        }
+        $songQuery=db()->prepare('SELECT selections_json,submitted_at,sheet_row FROM request_song_selections WHERE request_id=? LIMIT 1');
+        $songQuery->execute([(int)$row['id']]);$selectionRow=$songQuery->fetch()?:null;
+        $selection=$selectionRow?db_json($selectionRow['selections_json']):[];
+        $repertoireSongs=[];$repertoireSettings=[];
+        if((string)$row['status']==='Reserva cobrada'){
+            $repertoireSettings=db_setting('ui_repertoire_settings',[])?:[];
+            $catalogue=db_setting('ui_repertoire',[])?:[];
+            foreach(is_array($catalogue)?$catalogue:[] as $song){
+                if(is_array($song) && ($song['enabled']??true) && trim((string)($song['title']??''))!=='')
+                    $repertoireSongs[]=['id'=>(string)($song['id']??''),'title'=>(string)$song['title'],'artist'=>(string)($song['artist']??''),'spotify_url'=>(string)($song['spotify_url']??'')];
+            }
+        }
         out([
             'id'=>(int)$row['id'],'couple_name'=>$row['couple_name'],'wedding_date'=>$row['wedding_date'],
             'venue'=>$row['venue'],'status'=>$row['status'],'quote_sent_at'=>$row['quote_sent_at'],
@@ -297,7 +313,10 @@ try {
             'has_invoice'=>(bool)$latestInvoice,'invoice_version'=>$latestInvoice?(int)$latestInvoice['version_no']:null,
             'invoice_number'=>$row['reservation_invoice_number']??null,'invoice_sent'=>!empty($row['reservation_invoice_sent_at']),
             'reservation_total'=>$invoiceData['reservation_total']??null,'has_payment_proof'=>(bool)$latestProof,
-            'payment_proof_status'=>$latestProof['verification_status']??null,'can_upload_proof'=>$canUploadProof
+            'payment_proof_status'=>$latestProof['verification_status']??null,'can_upload_proof'=>$canUploadProof,
+            'can_select_repertoire'=>(string)$row['status']==='Reserva cobrada',
+            'repertoire_songs'=>$repertoireSongs,'repertoire_settings'=>$repertoireSettings,
+            'repertoire_selection'=>$selection,'repertoire_submitted_at'=>$selectionRow['submitted_at']??null
         ]);
     }
     if($path==='portal/budget.pdf'&&$method==='GET'){
@@ -350,6 +369,62 @@ try {
     }
 
     if($path==='requests'&&$method==='POST'){if(!rate_ok('request',12,3600))out(['error'=>'Se ha alcanzado el límite temporal de solicitudes.'],429);try{$res=finish_request($b);out($res,201);}catch(InvalidArgumentException $e){out(['error'=>$e->getMessage()],400);}}
+
+    if($path==='portal/repertoire'&&$method==='POST'){
+        $token=clean_s($b['token']??'',64);$row=lbdt_find_request_by_portal_token($token);if(!$row)out(['error'=>'El enlace privado no es válido.'],404);
+        if((string)$row['status']!=='Reserva cobrada')out(['error'=>'El selector de repertorio estará disponible cuando la reserva esté cobrada.'],409);
+        $ids=$b['song_ids']??[];if(!is_array($ids))out(['error'=>'La selección de canciones no es válida.'],400);
+        $ids=array_values(array_unique(array_filter(array_map(static fn($v)=>clean_s($v,100),$ids))));
+        if(!$ids)out(['error'=>'Seleccionad al menos una canción antes de enviar el repertorio.'],400);
+        $settings=db_setting('ui_repertoire_settings',[])?:[];$max=max(0,(int)($settings['maxSelections']??0));
+        if($max>0 && count($ids)>$max)out(['error'=>'Podéis seleccionar como máximo '.$max.' canciones.'],400);
+        $catalogue=db_setting('ui_repertoire',[])?:[];$available=[];
+        foreach(is_array($catalogue)?$catalogue:[] as $song){
+            if(is_array($song) && ($song['enabled']??true)){
+                $songId=clean_s($song['id']??'',100);
+                if($songId!=='')$available[$songId]=[
+                    'id'=>$songId,'title'=>clean_s($song['title']??'',160),'artist'=>clean_s($song['artist']??'',160),
+                    'spotify_url'=>filter_var((string)($song['spotify_url']??''),FILTER_VALIDATE_URL)?clean_s($song['spotify_url'],500):''
+                ];
+            }
+        }
+        $selected=[];
+        foreach($ids as $songId){if(!isset($available[$songId]))out(['error'=>'La selección incluye una canción que ya no está disponible. Actualizad la página.'],409);$selected[]=$available[$songId];}
+        $notes=clean_s($b['notes']??'',2000);$selectionData=['selected'=>$selected,'notes'=>$notes];
+        $id=(int)$row['id'];$json=json_encode($selectionData,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+        $save=db()->prepare('INSERT INTO request_song_selections(request_id,selections_json,submitted_at) VALUES(?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE selections_json=VALUES(selections_json),submitted_at=UTC_TIMESTAMP()');
+        $save->execute([$id,$json]);
+        lbdt_set_request_status($id,'Reserva cobrada','repertoire_selection_received','La pareja ha enviado o actualizado su selección de repertorio.',['selected_count'=>count($selected)],'couple');
+        $updated=get_request_row($id)??$row;
+        $selectionRow=['request_id'=>$id,'selected'=>$selected,'notes'=>$notes,'submitted_at'=>gmdate('Y-m-d H:i:s'),'sheet_row'=>null];
+        try{
+            $folder=google_ensure_request_folder($updated);
+            if($folder)google_upload_text($folder,'Seleccion-repertorio-'.gmdate('Ymd-His').'.json',json_encode($selectionData,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT),'application/json');
+        }catch(Throwable $e){error_log('Repertoire Drive archive request '.$id.': '.$e->getMessage());}
+        $mailSent=false;
+        try{
+            $templates=get_email_templates();$tpl=$templates['repertoire_received_admin']??[];
+            $lines=array_map(static fn($song)=>$song['title'].' — '.$song['artist'],$selected);
+            $vars=['nombre_pareja'=>$row['couple_name'],'fecha_boda'=>lbdt_format_date($row['wedding_date']),
+                'id_solicitud'=>$id,'canciones_seleccionadas'=>implode("\n",$lines),'observaciones'=>$notes?:'Sin observaciones',
+                'enlace_area_personal'=>rtrim((string)cfg('app_url',''),'/').'/'];
+            $subject=render_email_template((string)($tpl['subject']??'Selección de repertorio recibida · '.$row['couple_name']),$vars);
+            $body=render_email_template((string)($tpl['body']??'La pareja ha enviado su repertorio. '.$vars['canciones_seleccionadas']),$vars);
+            $adminEmail=(string)cfg('admin_email',cfg('mail_to',''));
+            $mailSent=smtp_send_message($adminEmail,$subject,$body,(string)$row['email']);
+            if($mailSent){
+                $mailDrive=lbdt_archive_portal_email($updated,'Aviso-repertorio-recibido.txt',$subject,$body);
+                $emailId=lbdt_record_email($id,'repertoire_received_admin',$adminEmail,$subject,$body,$mailDrive,null,'Sistema');
+                request_event($id,'repertoire_admin_notified','Administración notificada de la recepción del repertorio.',['email_id'=>$emailId],'Sistema');
+            }else{
+                request_event($id,'repertoire_admin_notification_pending','La selección de repertorio está guardada, pero no se pudo enviar el aviso a administración.',['recipient'=>$adminEmail],'Sistema');
+            }
+        }catch(Throwable $e){error_log('Repertoire admin notification request '.$id.': '.$e->getMessage());}
+        $selectionRow['submitted_at']=gmdate('Y-m-d H:i:s');
+        try{google_sync_repertoire_selection($selectionRow,$updated);}catch(Throwable $e){error_log('Sheets repertoire sync request '.$id.': '.$e->getMessage());}
+        try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets repertoire status sync request '.$id.': '.$e->getMessage());}
+        out(['ok'=>true,'status'=>'Reserva cobrada','selected_count'=>count($selected),'adminEmailSent'=>$mailSent]);
+    }
 
     if($path==='portal/payment-proof'&&$method==='POST'){
         $token=clean_s($b['token']??'',64);$row=lbdt_find_request_by_portal_token($token);if(!$row)out(['error'=>'El enlace privado no es válido.'],404);
@@ -462,12 +537,16 @@ try {
         $latest=db()->prepare("SELECT id,version_no,drive_file_id,content_hash,file_hash,created_at FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");
         $latestInvoice=db()->prepare("SELECT id,version_no,drive_file_id,filename,created_at FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");
         $latestProof=db()->prepare("SELECT id,drive_file_id,original_filename,mime_type,file_size_bytes,verification_status,uploaded_at,verified_at,admin_note FROM request_payment_proofs WHERE request_id=? ORDER BY uploaded_at DESC,id DESC LIMIT 1");
+        $latestSelection=db()->prepare("SELECT selections_json,submitted_at,sheet_row FROM request_song_selections WHERE request_id=? LIMIT 1");
         foreach($rows as &$r){
             correct_legacy_band_discount($r);
             $r['form_json']=db_json($r['form_json']);$r['budget_json']=db_json($r['budget_json']);$r['billing_json']=db_json($r['billing_json']??null);
             $latest->execute([(int)$r['id']]);$doc=$latest->fetch()?:null;
             $r['latestInvoice']=$latestInvoice->execute([(int)$r['id']])===false?null:($latestInvoice->fetch()?:null);
             $latestProof->execute([(int)$r['id']]);$r['latest_payment_proof']=$latestProof->fetch()?:null;
+            $latestSelection->execute([(int)$r['id']]);$selectionRow=$latestSelection->fetch()?:null;
+            $r['repertoire_selection']=$selectionRow?db_json($selectionRow['selections_json']):null;
+            $r['repertoire_submitted_at']=$selectionRow['submitted_at']??null;
             $r['customer_action_pending']=(bool)($r['customer_action_pending']??0);
             $r['latest_budget_document']=$doc;
             $r['budget_matches_latest_pdf']=$doc ? hash_equals((string)$doc['content_hash'],request_budget_hash($r['budget_json'])) : false;
