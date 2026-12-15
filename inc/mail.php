@@ -21,7 +21,7 @@ function default_email_templates(): array {
         ],
         'budget_to_couple' => [
             'subject' => 'Vuestro presupuesto · La Banda del Titanic',
-            'body' => "Hola {{nombre_pareja}},\\n\\nMuchas gracias por contar con La Banda del Titanic para vuestra celebración.\\n\\nOs adjuntamos el presupuesto personalizado para vuestra boda. Podéis consultar el documento y comunicar vuestra aceptación o rechazo desde vuestro espacio privado:\\n{{enlace_portal}}\\n\\nEste presupuesto tiene una duración de 30 días desde su emisión. La fecha no quedará reservada hasta que confirmemos de nuevo la disponibilidad y se complete el proceso de reserva.\\n\\n¡Muchas gracias!\\nLa Banda del Titanic"
+            'body' => "Hola {{nombre_pareja}},\n\nMuchas gracias por contar con La Banda del Titanic para vuestra celebración.\n\nOs adjuntamos el presupuesto personalizado para vuestra boda. Podéis consultar el documento y comunicar vuestra aceptación o rechazo desde vuestro espacio privado:\n{{enlace_portal}}\n\nEste presupuesto tiene una duración de 30 días desde su emisión. La fecha no quedará reservada hasta que confirmemos de nuevo la disponibilidad y se complete el proceso de reserva.\n\n¡Muchas gracias!\nLa Banda del Titanic"
         ],
         'availability_yes' => [
             'subject' => 'Disponibilidad para vuestra boda · La Banda del Titanic',
