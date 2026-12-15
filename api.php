@@ -3,6 +3,7 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/inc/db.php';
 require_once __DIR__ . '/inc/google.php';
 require_once __DIR__ . '/inc/pdf.php';
+require_once __DIR__ . '/inc/invoice.php';
 require_once __DIR__ . '/inc/mail.php';
 
 ini_set('display_errors','0'); error_reporting(E_ALL);
@@ -18,6 +19,22 @@ function same_origin(): void { $origin=$_SERVER['HTTP_ORIGIN']??'';if($origin){$
 function map_request(string $url,string $method,array $payload): array { $headers=['X-Goog-Api-Key: '.cfg('google_maps_api_key'),'X-Goog-FieldMask: '.($method==='POST'&&str_contains($url,'autocomplete')?'suggestions.placePrediction.placeId,suggestions.placePrediction.text':'routes.distanceMeters')];[$status,$raw]=http_json($url,$method,$headers,$payload);$d=json_decode($raw,true);if($status<200||$status>=300)throw new RuntimeException('Google Maps no disponible.');return is_array($d)?$d:[]; }
 function default_budget_prices(): array {
     return ['cocktail'=>2000,'bar'=>2000,'both'=>3500,'sound'=>600,'km'=>1.2,'vat'=>21,'deposit'=>20,'discount'=>10,'longKm'=>300,'diet'=>150,'dietExtra'=>100,'hotel'=>300,'hardPct'=>20,'medium'=>100,'hard'=>200,'tier1'=>200,'tier2'=>400,'tier3'=>600];
+}
+function default_invoice_details(): array {
+    return ['legal_name'=>'','tax_id'=>'','address'=>'','postcode'=>'','city'=>'','province'=>'','country'=>'España','email'=>'hola@labandadeltitanic.com','phone'=>'','iban'=>''];
+}
+function lbdt_reservation_amounts(array $budget): array {
+    $baseBudget=max(0,(float)($budget['base']??0));
+    $rate=max(0,(float)($budget['depositRate']??20));
+    $vatRate=max(0,(float)($budget['vatRate']??21));
+    $reservationBase=round($baseBudget*$rate/100,2);
+    $reservationVat=round($reservationBase*$vatRate/100,2);
+    return ['reservation_rate'=>$rate,'vat_rate'=>$vatRate,'reservation_base'=>$reservationBase,'reservation_vat'=>$reservationVat,'reservation_total'=>round($reservationBase+$reservationVat,2)];
+}
+function lbdt_invoice_pdf_filename(string $number): string {
+    $ascii=function_exists('iconv')?iconv('UTF-8','ASCII//TRANSLIT//IGNORE',$number):$number;
+    $safe=preg_replace('/[^A-Za-z0-9._-]+/','-',(string)$ascii);
+    return 'Factura-reserva-'.trim((string)$safe,'-_.').'.pdf';
 }
 function calculate_server_budget(array $b, array $f, float $km): array {
     $p=array_merge(default_budget_prices(), db_setting('ui_prices',[]) ?: []);
@@ -90,9 +107,10 @@ function request_event(int $requestId, string $type, string $description, array 
 }
 
 function lbdt_set_request_status(int $requestId, string $status, string $eventType='', string $description='', array $metadata=[], string $actor='admin'): void {
-    $q=db()->prepare('UPDATE requests SET status=?,last_action_by=?,last_action_at=UTC_TIMESTAMP() WHERE id=?');
-    $q->execute([$status,$actor,$requestId]);
-    if($eventType!=='' && $description!=='') request_event($requestId,$eventType,$description,$metadata,$actor==='system'?'Sistema':null);
+    $pending=$actor==='couple'?1:0;
+    $q=db()->prepare('UPDATE requests SET status=?,last_action_by=?,last_action_at=UTC_TIMESTAMP(),customer_action_pending=? WHERE id=?');
+    $q->execute([$status,$actor,$pending,$requestId]);
+    if($eventType!=='' && $description!=='') request_event($requestId,$eventType,$description,$metadata,$actor==='system'?'Sistema':($actor==='couple'?'Pareja':null));
 }
 
 function lbdt_process_quote_deadlines(): void {
@@ -384,7 +402,7 @@ try {
         }
         out($rows);
     }
-    if($path==='admin/settings'&&$method==='GET'){$out=[];$q=db()->query("SELECT setting_key,setting_json FROM app_settings WHERE setting_key LIKE 'ui_%'");foreach($q as $r)$out[substr($r['setting_key'],3)]=db_json($r['setting_json']);$out['prices']=array_merge(default_budget_prices(),$out['prices']??[]);out($out);}
+    if($path==='admin/settings'&&$method==='GET'){$out=[];$q=db()->query("SELECT setting_key,setting_json FROM app_settings WHERE setting_key LIKE 'ui_%'");foreach($q as $r)$out[substr($r['setting_key'],3)]=db_json($r['setting_json']);$out['prices']=array_merge(default_budget_prices(),$out['prices']??[]);$out['invoice_details']=array_merge(default_invoice_details(),is_array($out['invoice_details']??null)?$out['invoice_details']:[]);out($out);}
     if($path==='admin/settings/prices/reset'&&$method==='POST'){$prices=default_budget_prices();db_put_setting('ui_prices',$prices);out(['prices'=>$prices]);}
     if($path==='admin/email-templates'&&$method==='GET')out(['templates'=>get_email_templates()]);
     if($path==='admin/email-templates'&&$method==='PUT'){
@@ -393,7 +411,7 @@ try {
         foreach($templates as $key=>$tpl){$candidate=$incoming[$key]??[];if(!is_array($candidate))$candidate=[];$templates[$key]=['subject'=>clean_s($candidate['subject']??$tpl['subject'],200),'body'=>clean_s($candidate['body']??$tpl['body'],8000)];}
         db_put_setting('mail_templates',$templates);out(['ok'=>true,'templates'=>$templates]);
     }
-    if(preg_match('#^admin/settings/(texts|questions|prices|extras)$#',$path,$m)&&$method==='PUT'){$v=$b['value']??null;if(!is_array($v))out(['error'=>'Configuración no válida'],400);db_put_setting('ui_'.$m[1],$v);out(['ok'=>true]);}
+    if(preg_match('#^admin/settings/(texts|questions|prices|extras|invoice_details|repertoire|repertoire_settings)$#',$path,$m)&&$method==='PUT'){$v=$b['value']??null;if(!is_array($v))out(['error'=>'Configuración no válida'],400);db_put_setting('ui_'.$m[1],$v);out(['ok'=>true]);}
     if(preg_match('#^admin/requests/(\d+)/availability/(initial-yes|initial-no)$#',$path,$m)&&$method==='POST'){
         $id=(int)$m[1];$action=$m[2];$row=get_request_row($id);if(!$row)out(['error'=>'No se encuentra la solicitud.'],404);
         $allowedInitial=['Pendiente','Solicitud recibida','En revisión','En preparación','Presupuesto preparado'];
