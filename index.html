@@ -332,7 +332,20 @@ function showRequestDetail(r){
  if(r.vatRate==null)r.vatRate=prices.vat;
  const labels={band:'Banda de versiones',sound:'Equipos de sonido e iluminación',travel:'Desplazamiento',log:'Logística',diet:'Dietas',hotel:'Alojamiento',extras:'Extras',discount:'Descuento'};
  const form=r.formData||{};
- const fields=Object.entries(form).filter(([k])=>k!=='Distancia desde Plaza de Castilla').map(([k,v])=>`<p><b>${safeText(k)}:</b> ${safeText(formatRequestFieldValue(k,v))}</p>`).join('');
+ const selectedExtrasText=String(form['Extras seleccionados']??'').trim();
+ let selectedExtraItems=Array.isArray(r.budgetLines.extra_items)?r.budgetLines.extra_items:(Array.isArray(form['Detalle de extras'])?form['Detalle de extras']:[]);
+ selectedExtraItems=selectedExtraItems.filter(x=>x&&typeof x==='object'&&String(x.name??'').trim()).map(x=>({name:String(x.name).trim(),price:Math.max(0,Number(x.price)||0)}));
+ if(!selectedExtraItems.length&&selectedExtrasText&&selectedExtrasText!=='No se requieren'){
+  const names=selectedExtrasText.split(',').map(x=>x.trim()).filter(Boolean);
+  selectedExtraItems=extrasConfig.filter(x=>names.includes(String(x.name??''))).map(x=>({name:String(x.name),price:Math.max(0,Number(x.price)||0)}));
+ }
+ const extraItemsTotal=selectedExtraItems.reduce((sum,x)=>sum+x.price,0);
+ const extraDetailsHtml=selectedExtrasText&&selectedExtrasText!=='No se requieren'
+  ? (selectedExtraItems.length
+    ? `<p style="grid-column:1/-1"><b>Extras seleccionados:</b><br>${selectedExtraItems.map(x=>safeText(x.name)+' · '+safeText(euro(x.price))).join('<br>')}<br><b>Total extras:</b> ${safeText(euro(extraItemsTotal))}</p>`
+    : `<p style="grid-column:1/-1"><b>Extras seleccionados:</b> ${safeText(selectedExtrasText)}<br><b>Total extras registrado:</b> ${safeText(euro(Number(r.budgetLines.extras)||0))}</p>`)
+  : `<p style="grid-column:1/-1"><b>Extras seleccionados:</b> No se requieren</p>`;
+ const fields=Object.entries(form).filter(([k])=>!['Distancia desde Plaza de Castilla','Extras seleccionados','Detalle de extras'].includes(k)).map(([k,v])=>`<p><b>${safeText(k)}:</b> ${safeText(formatRequestFieldValue(k,v))}</p>`).join('')+extraDetailsHtml;
  const schedule=r.schedule||(()=>{const ceremony=form['Hora de ceremonia']||r.ceremonyTime||'';const same=(form['Lugar de ceremonia']||'Mismo lugar')==='Mismo lugar';const cocktail=ceremony?addMinutes(ceremony,same?60:90):'—';const banquet=cocktail!=='—'?addMinutes(cocktail,90):'—';const band=banquet!=='—'?addMinutes(banquet,150):'—';return {'Llegada de invitados':ceremony?addMinutes(ceremony,-30):'—','Ceremonia':ceremony||'—','Cóctel':cocktail,'Banquete':banquet,'Barra libre - Banda':band,'Barra libre - DJ':band!=='—'?addMinutes(band,120):'—'}})();
  $('requestDetail').hidden=false;
  $('requestDetail').innerHTML=`<h3>Solicitud #${r.id} · ${safeText(r.name)}</h3>
