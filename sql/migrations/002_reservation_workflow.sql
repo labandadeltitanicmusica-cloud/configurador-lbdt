@@ -70,8 +70,7 @@ SET r.quote_sent_at = (
     AND e.template_key = 'budget_to_couple'
     AND e.send_status = 'sent'
 )
-WHERE r.status = 'Presupuesto enviado'
-  AND r.quote_sent_at IS NULL;
+WHERE r.quote_sent_at IS NULL;
 
 -- Establecer los vencimientos de los presupuestos ya enviados sin reiniciar su antigüedad.
 UPDATE requests
