@@ -39,6 +39,22 @@ function default_email_templates(): array {
             'subject' => 'Datos de facturación recibidos · {{nombre_pareja}} · {{fecha_boda}}',
             'body' => "La pareja ha completado los datos de facturación.\n\nSolicitud: #{{id_solicitud}}\nPareja: {{nombre_pareja}}\nFecha: {{fecha_boda}}\nNombre o razón social: {{billing_legal_name}}\nNIF/CIF: {{billing_tax_id}}\nDirección: {{billing_address}}\nCódigo postal: {{billing_postcode}}\nLocalidad: {{billing_city}}\nProvincia: {{billing_province}}\nPaís: {{billing_country}}\n\nRevisa estos datos y prepara la factura de la reserva.\nÁrea personal: {{enlace_area_personal}}"
         ],
+        'reservation_invoice_to_couple' => [
+            'subject' => 'Factura de reserva nº {{numero_factura}} · La Banda del Titanic',
+            'body' => "Hola {{nombre_pareja}},\n\nOs adjuntamos la factura correspondiente a la reserva de vuestra fecha, {{fecha_boda}}.\n\nImporte de la reserva: {{total_reserva}}\nNúmero de factura: {{numero_factura}}\n\nPodéis consultar la factura y aportar el justificante de transferencia desde vuestro espacio privado:\n{{enlace_portal}}\n\nIBAN para la transferencia: {{iban}}\n\nLa fecha quedará cerrada cuando comprobemos que el importe se ha recibido correctamente en nuestra cuenta.\n\nMuchas gracias,\nLa Banda del Titanic"
+        ],
+        'payment_proof_rejected_to_couple' => [
+            'subject' => 'Necesitamos revisar el justificante de la reserva · La Banda del Titanic',
+            'body' => "Hola {{nombre_pareja}},\n\nHemos revisado el justificante que nos habéis enviado, pero necesitamos que nos facilitéis uno nuevo o una aclaración.\n\nMotivo: {{motivo}}\n\nPodéis volver a subirlo desde vuestro espacio privado:\n{{enlace_portal}}\n\nLa reserva todavía no está confirmada; os avisaremos cuando podamos verificar el ingreso.\n\nUn saludo,\nLa Banda del Titanic"
+        ],
+        'reservation_confirmed_repertoire' => [
+            'subject' => '¡Reserva confirmada! · La Banda del Titanic',
+            'body' => "Hola {{nombre_pareja}},\n\n¡Ya hemos recibido correctamente el importe de la reserva y vuestra fecha queda cerrada! Muchas gracias por confiar en La Banda del Titanic.\n\nAhora podéis empezar a preparar el repertorio desde vuestro espacio privado:\n{{enlace_portal}}\n\n{{indicaciones_repertorio}}\n\n¡Tenemos muchas ganas de acompañaros en vuestro gran día!\nLa Banda del Titanic"
+        ],
+        'portal_payment_proof_received_admin' => [
+            'subject' => 'Justificante de reserva recibido · {{nombre_pareja}} · {{fecha_boda}}',
+            'body' => "La pareja ha subido un justificante de transferencia para la reserva.\n\nSolicitud: #{{id_solicitud}}\nPareja: {{nombre_pareja}}\nFecha: {{fecha_boda}}\nFactura: {{numero_factura}}\nImporte de reserva: {{total_reserva}}\nArchivo: {{nombre_archivo}}\n\nComprueba el ingreso real en la cuenta bancaria antes de marcar la reserva como cobrada.\nÁrea personal: {{enlace_area_personal}}"
+        ],
         'invoice_details' => [
             'subject' => 'Datos para la factura de reserva · La Banda del Titanic',
             'body' => "Hola {{nombre_pareja}},\n\nPara preparar la factura correspondiente a la reserva, necesitamos que completéis vuestros datos de facturación en este formulario seguro:\n{{enlace_datos_facturacion}}\n\nRevisaremos la información antes de emitir la factura.\n\nMuchas gracias,\nLa Banda del Titanic"
