@@ -263,6 +263,12 @@ function make_budget_pdf(array $request, array $budget): string {
     $performance = trim((string)($request['performance'] ?? ''));
     $interventionTime = trim((string)($request['intervention_time'] ?? ''));
     $requestId = (string)($request['id'] ?? '');
+    $issueDateRaw = trim((string)($budget['pdfCreatedAt'] ?? ''));
+    try {
+        $issueDate = (new DateTimeImmutable($issueDateRaw ?: 'now', new DateTimeZone('Europe/Madrid')))->format('d/m/Y');
+    } catch (Throwable $e) {
+        $issueDate = (new DateTimeImmutable('now', new DateTimeZone('Europe/Madrid')))->format('d/m/Y');
+    }
     $formData = pdf_request_form_data($request);
     $guestCount = (int)($request['guests'] ?? ($formData['Invitados'] ?? 0));
     $spaceType = trim((string)($request['space_type'] ?? ($formData['Tipo de espacio'] ?? '')));
@@ -277,6 +283,7 @@ function make_budget_pdf(array $request, array $budget): string {
     $cmd .= pdf_text_cmd(42, 782, 9, 'Banda de Versiones - Bodas & Eventos', 'F1', [0.83,0.81,0.76]);
     $cmd .= pdf_text_cmd(42, 758, 8, 'hola@labandadeltitanic.com', 'F1', [0.83,0.81,0.76]);
     $cmd .= pdf_text_right_cmd(553, 808, 11, 'PRESUPUESTO #'.$requestId, 'F2', [0.94,0.76,0.43]);
+    $cmd .= pdf_text_right_cmd(553, 793, 7, 'Fecha de elaboración: '.$issueDate, 'F1', [0.83,0.81,0.76]);
 
     // Datos de la celebración: todos los campos mantienen el mismo interlineado.
     $detailY = 708;
@@ -372,11 +379,11 @@ function make_budget_pdf(array $request, array $budget): string {
     $cmd .= pdf_text_cmd(430, $y-65, 11, 'TOTAL', 'F2', [0.28,0.22,0.13]);
     $cmd .= pdf_text_right_cmd(553, $y-65, 11, pdf_money($total), 'F2', [0.28,0.22,0.13]);
 
-    // Reserva: texto y anticipo desglosado en blanco.
+    // Reserva: texto y desglose del importe de reserva.
     $reserveY = $y - 215;
     $cmd .= pdf_line_cmd(42, $reserveY+128, 553, $reserveY+128, [0.84,0.67,0.35], 1.1);
     $cmd .= pdf_text_cmd(42, $reserveY+109, 9, 'RESERVA', 'F2', [0.42,0.36,0.27]);
-    $reservationText = 'Para la reserva de la fecha será necesario realizar un anticipo del '.number_format($depositRate,0).' % tras la comprobación de la disponibilidad de la fecha por nuestra parte y emisión de la factura correspondiente.';
+    $reservationText = 'Para formalizar la reserva de la fecha será necesario abonar el '.number_format($depositRate,0).' % tras la comprobación de la disponibilidad por nuestra parte y emisión de la factura correspondiente.';
     pdf_draw_width_wrapped_text($cmd, 42, $reserveY+89, 8, $reservationText, 511, 'F1', [0.30,0.31,0.32], 12);
     $vatLabel = 'IVA ('.number_format($vatRate,0,',','.').'%)';
     $cmd .= pdf_text_cmd(430, $reserveY+58, 9, 'Base imponible', 'F1', [0.12,0.13,0.14]);
@@ -388,11 +395,13 @@ function make_budget_pdf(array $request, array $budget): string {
     $cmd .= pdf_text_right_cmd(553, $reserveY+18, 11, pdf_money($depositTotal), 'F2', [0.12,0.13,0.14]);
 
     // Condiciones de pago y reserva.
-    $footerY = 76;
-    $cmd .= pdf_text_cmd(42, $footerY, 8, 'El 80% restante será abonado la semana previa a la fecha.', 'F1', [0.30,0.31,0.32]);
-    $footerY -= 13;
+    $footerY = 83;
+    $cmd .= pdf_text_cmd(42, $footerY, 7, 'El 80% restante será abonado la semana previa a la fecha.', 'F1', [0.30,0.31,0.32]);
+    $footerY -= 10;
+    $cmd .= pdf_text_cmd(42, $footerY, 7, 'Este presupuesto tiene una duración de 30 días desde su emisión.', 'F1', [0.30,0.31,0.32]);
+    $footerY -= 10;
     $footerText = 'La fecha no quedará reservada hasta confirmar personalmente la disponibilidad, emitir la factura correspondiente y recibir el justificante del pago de la misma.';
-    $footerY = pdf_draw_width_wrapped_text($cmd, 42, $footerY, 8, $footerText, 511, 'F1', [0.30,0.31,0.32], 12);
+    $footerY = pdf_draw_width_wrapped_text($cmd, 42, $footerY, 7, $footerText, 511, 'F1', [0.30,0.31,0.32], 9);
     $cmd .= pdf_line_cmd(42, 38, 553, 38, [0.84,0.67,0.35], 0.8);
     $cmd .= pdf_text_cmd(42, 23, 7, 'La Banda del Titanic', 'F1', [0.43,0.44,0.45]);
     $cmd .= pdf_text_right_cmd(553, 23, 7, 'Solicitud de presupuesto', 'F1', [0.43,0.44,0.45]);
