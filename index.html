@@ -27,7 +27,7 @@ input,select,textarea{width:100%;border:1px solid #444a51;background:#121416;col
 .primary{width:100%;border:0;border-radius:10px;background:linear-gradient(135deg,#e4bb69,#bd8735);color:#17130d;padding:13px;font-weight:800;font-size:13px;margin-top:15px;cursor:pointer}.secondary{border:1px solid var(--line);border-radius:8px;background:#25292d;color:var(--text);padding:8px 11px;cursor:pointer;font:inherit;font-size:12px}.status{font-size:11px;color:var(--muted);margin-top:9px}
 .schedule{margin-top:14px}.schedule-note{font-size:11px;color:var(--muted);margin:4px 0 12px}.schedule-row{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #30353a;font-size:12px}.schedule-row span{color:#d5d0c8}.schedule-row b{color:var(--gold2);font-variant-numeric:tabular-nums}
 .adminhead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:15px}.adminhead h1{font-size:27px;margin:0}.tabs{display:flex;gap:7px;flex-wrap:wrap;margin:15px 0}.admin-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.admin-card{background:#151719;border:1px solid var(--line);border-radius:11px;padding:13px}.admin-card h3{margin:0 0 9px;font-size:13px}.admin-card p{color:var(--muted);font-size:11px;margin:0 0 9px}.admin-card textarea{min-height:65px}.budget-editor{display:grid;grid-template-columns:1fr 150px;gap:8px;align-items:center;margin:10px 0}.budget-editor input{max-width:150px}.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.detail-grid p{margin:4px 0;font-size:12px}.detail-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}@media(max-width:600px){.detail-grid{grid-template-columns:1fr}}.admin-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:650px;font-size:12px}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line)}th{color:var(--gold2);font-weight:650}.status-badge{display:inline-flex;align-items:center;border:1px solid transparent;border-radius:999px;padding:4px 9px;font-size:10px;font-weight:750;line-height:1.35;white-space:nowrap}.status-red{color:#ffd4d0;background:#612b2b;border-color:#98504b}.status-orange{color:#ffe0ad;background:#5a3b1c;border-color:#92652c}.status-green{color:#d5f3df;background:#254b35;border-color:#4f8e65}.status-brown{color:#f2d3bb;background:#4f3023;border-color:#80533b}.status-grey{color:#d7d7d7;background:#383b3e;border-color:#62666a}.status-purple{color:#ead9ff;background:#49345f;border-color:#74539a}.followup-flag{display:inline-block;margin-top:5px;color:#e3c9ff;font-size:10px;font-weight:700}.status-cell{min-width:132px}td{color:#ddd7cf}.empty{padding:22px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:10px;font-size:12px}
-footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1px solid var(--line)}[hidden]{display:none!important}
+.portal-shell{max-width:900px;margin:34px auto 50px;padding:0 18px}.portal-card{max-width:760px;margin:0 auto}.portal-message{font-size:14px;line-height:1.7;color:#e5e0d8;margin:14px 0}.portal-card .secondary{display:inline-flex;align-items:center;text-decoration:none}.portal-card .detail-actions{align-items:center}.portal-card .admin-card p{font-size:12px;line-height:1.6}footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1px solid var(--line)}[hidden]{display:none!important}
 @media(max-width:850px){.layout{grid-template-columns:1fr}.budget{position:static}.admin-grid{grid-template-columns:1fr}}
 @media(max-width:560px){header{padding:14px}.tag{display:none}main{padding:22px 12px 40px}.panel{padding:14px}.grid{grid-template-columns:1fr}.choicegrid{grid-template-columns:1fr}.extras{grid-template-columns:1fr}}
 </style>
@@ -38,6 +38,27 @@ footer{text-align:center;color:#777e84;font-size:11px;padding:22px;border-top:1p
  <nav><button class="navbtn active" id="publicNav">Configurador</button><button class="navbtn" id="adminNav">Área personal</button></nav>
 </header>
 <main>
+<div id="couplePortal" class="portal-shell" hidden>
+ <div class="intro"><div class="eyebrow">Acceso privado</div><h1 id="portalHeading">Área privada de vuestra solicitud</h1><p id="portalIntro">Aquí podréis consultar el estado de vuestra solicitud y responder al presupuesto cuando esté disponible.</p></div>
+ <section class="panel portal-card">
+  <div id="portalRequestMeta" class="hint">Cargando solicitud…</div>
+  <div style="margin:14px 0"><span id="portalStatusBadge" class="status-badge status-grey">Consultando estado</span></div>
+  <p id="portalMessage" class="portal-message">Estamos recuperando vuestra información.</p>
+  <p id="portalValidity" class="hint" hidden></p>
+  <div class="detail-actions" style="margin-top:16px">
+   <a id="portalBudgetLink" class="secondary" target="_blank" rel="noopener" hidden>Consultar presupuesto en PDF</a>
+  </div>
+  <div id="portalQuoteActions" class="admin-card" style="margin-top:18px" hidden>
+   <h3>Respuesta al presupuesto</h3>
+   <p>Podéis aceptar o rechazar la propuesta. Aceptarla no reserva todavía la fecha: primero comprobaremos de nuevo la disponibilidad.</p>
+   <div class="detail-actions">
+    <button id="portalAccept" class="primary" style="width:auto;margin:0">Aceptar presupuesto</button>
+    <button id="portalReject" class="secondary">Rechazar presupuesto</button>
+   </div>
+  </div>
+  <p id="portalActionStatus" class="status" role="status"></p>
+ </section>
+</div>
 <div id="publicView">
  <div class="intro"><div class="eyebrow">Música en directo para vuestro gran día</div><h1 id="publicTitle">Solicitud de presupuesto</h1><p id="publicIntro">Contadnos cómo será vuestra celebración. Revisaremos los detalles y os enviaremos personalmente la propuesta junto con la disponibilidad de la fecha.</p></div>
  <div class="layout"><div>
@@ -204,7 +225,10 @@ let prices={};
 let emailTemplates={};
 const emailTemplateDefs=[
  {key:'admin_new_request',title:'Aviso interno: nueva solicitud',description:'Se envía a administración cuando entra una petición.'},
- {key:'budget_to_couple',title:'Envío del presupuesto a la pareja',description:'Plantilla para acompañar el PDF una vez revisado y aprobado.'},
+ {key:'request_received',title:'Acuse de recibo y acceso privado',description:'Se envía a los novios al enviar el formulario e incluye su enlace privado.'},
+ {key:'portal_quote_accepted_admin',title:'Aviso interno: presupuesto aceptado',description:'Notifica que la pareja ha aceptado y debes volver a comprobar la disponibilidad.'},
+ {key:'portal_quote_rejected_admin',title:'Aviso interno: presupuesto rechazado',description:'Notifica que la pareja ha rechazado la propuesta.'},
+ {key:'budget_to_couple',title:'Envío del presupuesto a la pareja',description:'Plantilla para acompañar el PDF y el enlace privado de respuesta.'},
  {key:'availability_yes',title:'Disponibilidad confirmada',description:'Plantilla para comunicar que sí hay disponibilidad.'},
  {key:'availability_no',title:'Sin disponibilidad',description:'Plantilla para comunicar que no podemos atender esa fecha.'},
  {key:'invoice_details',title:'Solicitud de datos de facturación',description:'Plantilla para pedir los datos necesarios para la factura de reserva.'}
@@ -242,7 +266,7 @@ $('availability').onchange=()=>{$('logisticsBox').hidden=$('availability').value
 $('venue').addEventListener('input',()=>{selected=null;calc();clearTimeout(venueSearchTimer);const q=$('venue').value.trim(),box=$('suggestions');box.innerHTML='';box.hidden=true;if(q.length<3)return;venueSearchTimer=setTimeout(async()=>{try{if(venueSearchAbort)venueSearchAbort.abort();venueSearchAbort=new AbortController();const r=await fetch('/api/maps/autocomplete?input='+encodeURIComponent(q),{signal:venueSearchAbort.signal});const data=await r.json();if(!r.ok)throw new Error(data.error||'Buscador no disponible');box.innerHTML='';(data.suggestions||[]).forEach(place=>{const b=document.createElement('button');const strong=document.createElement('b');strong.textContent=place.text; b.appendChild(strong);b.onclick=()=>{box.hidden=true;$('venue').value=place.text;selected={name:place.text};$('status').textContent='Lugar seleccionado correctamente.';calc();};box.appendChild(b)});box.hidden=!(data.suggestions||[]).length;}catch(e){if(e.name!=='AbortError'){$('status').textContent=e.message;}}},280)});
 document.addEventListener('click',e=>{if(!e.target.closest('.autocomplete'))$('suggestions').hidden=true});
 document.querySelectorAll('input,select,textarea').forEach(el=>el.addEventListener('change',calc));$('guests').addEventListener('input',()=>{const attempted=Number(val('guests'))>500;if(attempted){guestLimitExceeded=true;$('guests').value='500';}else{guestLimitExceeded=false;}calc();});document.querySelectorAll('[name="act"],[name="access"]').forEach(el=>el.addEventListener('change',calc));
-function switchView(which){let admin=which==='admin';$('publicView').hidden=admin;$('adminView').hidden=!admin;$('publicNav').classList.toggle('active',!admin);$('adminNav').classList.toggle('active',admin)}
+function switchView(which){let admin=which==='admin';$('couplePortal').hidden=true;$('publicView').hidden=admin;$('adminView').hidden=!admin;$('publicNav').hidden=false;$('adminNav').hidden=false;$('publicNav').classList.toggle('active',!admin);$('adminNav').classList.toggle('active',admin)}
 async function api(url,options={}){const r=await fetch(url,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});if(!r.ok){let d={};try{d=await r.json()}catch{}throw new Error(d.error||'Error de comunicación');}return r.status===204?null:r.json();}
 async function loadPublicConfig(){try{const c=await api('/api/public/config');if(Array.isArray(c.extras)){extrasConfig=c.extras;renderPublicExtras();}if(c.texts){if(c.texts.title)$('publicTitle').textContent=c.texts.title;if(c.texts.intro)$('publicIntro').textContent=c.texts.intro;if(c.texts.submit)$('submit').textContent=c.texts.submit;if(c.texts.access){const n=document.querySelector('.notice strong');if(n)n.nextSibling.textContent=' '+c.texts.access;}if(c.texts.sound)document.querySelectorAll('.notice')[1].textContent=c.texts.sound;if(c.texts.schedule)document.querySelector('.schedule-note').textContent=c.texts.schedule;}if(c.questions){const q=c.questions;const labelMap={couple:'qCouple',email:'qEmail',phone:'qPhone',date:'qDate',venue:'qVenue',guests:'qGuests',space:'qSpace',availability:'qAvailability'};for(const [id,key] of Object.entries(labelMap)){const el=document.querySelector('label[for="'+id+'"]');if(el&&q[key])el.textContent=q[key];}if(q.qOrganizer){const org=document.querySelector('label.checkline');if(org)org.lastChild.textContent=' '+q.qOrganizer;}}calc();}catch(e){console.error('No se pudo cargar la configuración pública:',e.message);}}
 async function saveSetting(key,value){return api('/api/admin/settings/'+key,{method:'PUT',body:JSON.stringify({value})})}
@@ -281,7 +305,7 @@ function applyTexts(){
  if(scheduleNote)scheduleNote.textContent=val('editSchedule');
  setText($('submit'),val('editSubmit'));
 }
-async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:formatAdminDate(x.wedding_date),venue:x.venue,province:x.province||'Provincia por confirmar',distanceKm:Number(x.distance_km??x.budget_json?.km??0),ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,availabilityInitial:x.availability_initial,quoteSentAt:x.quote_sent_at||null,quoteExpiresAt:x.quote_expires_at||null,quoteFollowupAt:x.quote_followup_at||null,quoteFollowupDue:!!x.quote_followup_due,lastActionBy:x.last_action_by||null,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate??prices.vat??0),originalVatRate:Number(x.budget_json?.vatRate??prices.vat??0),latestBudgetDocument:x.latest_budget_document||null,latestBudgetVersion:Number(x.latest_budget_document?.version_no||0),budgetMatchesPdf:!!x.budget_matches_latest_pdf,dbId:x.id}));renderRequests();}
+async function loadAdminRequests(){const rows=await api('/api/admin/requests');requests=rows.map(x=>({id:x.id,received:new Date(x.received_at).toLocaleString('es-ES'),name:x.couple_name,email:x.email,phone:x.phone,date:formatAdminDate(x.wedding_date),venue:x.venue,province:x.province||'Provincia por confirmar',distanceKm:Number(x.distance_km??x.budget_json?.km??0),ceremonyTime:x.ceremony_time,interventionTime:x.intervention_time,performance:x.performance,guests:x.guests,status:x.status,availabilityInitial:x.availability_initial,quoteSentAt:x.quote_sent_at||null,quoteExpiresAt:x.quote_expires_at||null,quoteFollowupAt:x.quote_followup_at||null,quoteFollowupDue:!!x.quote_followup_due,lastActionBy:x.last_action_by||null,detail:x.performance+' · Acceso '+x.access_level,formData:x.form_json||{},budgetLines:x.budget_json||{},originalBudgetLines:x.budget_json||{},vatRate:Number(x.budget_json?.vatRate??prices.vat??0),originalVatRate:Number(x.budget_json?.vatRate??prices.vat??0),latestBudgetDocument:x.latest_budget_document||null,latestBudgetVersion:Number(x.latest_budget_document?.version_no||0),budgetMatchesPdf:!!x.budget_matches_latest_pdf,dbId:x.id}));renderRequests();}
 async function openAdmin(){try{const me=await api('/api/auth/me');if(!me.authenticated){$('loginOverlay').hidden=false;return;}switchView('admin');await loadAdminRequests();await loadPersistentSettings();const gs=await api('/api/admin/google-status');$('googleStatus').textContent=gs.connected?'Google: conectado':'Google: pendiente de conexión';}catch(e){alert(e.message)}}
 $('publicNav').onclick=()=>switchView('public');$('adminNav').onclick=openAdmin;$('cancelLogin').onclick=()=>{$('loginOverlay').hidden=true};
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('loginStatus').textContent='Comprobando acceso…';try{await api('/api/auth/login',{method:'POST',body:JSON.stringify({email:val('loginEmail'),password:val('loginPassword')})});$('loginPassword').value='';$('loginOverlay').hidden=true;await openAdmin();}catch(err){$('loginStatus').textContent=err.message;}};
@@ -546,6 +570,78 @@ function applyQuestionSettings(){
 }
 $('saveQuestions').onclick=()=>{try{applyQuestionSettings();calc();saveSetting('questions',readQuestionSettings()).then(()=>alert('Preguntas y respuestas guardadas permanentemente.')).catch(e=>alert(e.message));}catch(e){alert('No se pudieron aplicar las preguntas: '+e.message);}};
 
-renderExtrasAdmin();renderPublicExtras();renderRequests();calc();loadPublicConfig();
+
+function portalTokenFromUrl(){
+ const raw=String(window.location.hash||'').replace(/^#/,'');
+ const params=new URLSearchParams(raw);
+ const token=params.get('portal')||'';
+ return /^[a-f0-9]{64}$/i.test(token)?token:'';
+}
+function portalDate(value){
+ const raw=String(value||'').slice(0,10),m=raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+ return m?m[3]+'/'+m[2]+'/'+m[1]:'';
+}
+function portalStatusMessage(status){
+ const messages={
+  'Solicitud recibida':'Hemos recibido vuestra solicitud. Estamos revisando los detalles y comprobaremos personalmente la disponibilidad de la fecha.',
+  'Pendiente':'Hemos recibido vuestra solicitud. Estamos revisando los detalles y comprobaremos personalmente la disponibilidad de la fecha.',
+  'Disponibilidad comprobada':'Inicialmente tenemos disponibilidad y estamos preparando vuestro presupuesto. La fecha todavía no está reservada.',
+  'Presupuesto preparado':'Estamos terminando de revisar vuestro presupuesto. Os avisaremos cuando esté disponible en este espacio privado.',
+  'Presupuesto enviado':'Ya podéis consultar el presupuesto en PDF y comunicarnos vuestra decisión desde aquí. Recordad que aceptar la propuesta no reserva todavía la fecha.',
+  'Presupuesto caducado':'El presupuesto ha superado su plazo de validez de 30 días. Contactad con nosotros para revisar si podemos mantener la propuesta y comprobar de nuevo la disponibilidad.',
+  'Presupuesto aceptado':'Hemos recibido vuestra aceptación. Vamos a comprobar de nuevo la disponibilidad de la fecha y os responderemos personalmente. Todavía no está reservada.',
+  'Presupuesto rechazado':'Hemos registrado vuestro rechazo. Muchas gracias por habernos tenido en cuenta.',
+  'Fecha no disponible':'Lamentablemente no tenemos disponibilidad para la fecha solicitada. Muchas gracias por vuestro interés.',
+  'Fecha no disponible tras aceptación':'Gracias por vuestra aceptación. Al volver a comprobar la agenda, la fecha ya no está disponible. Sentimos no poder acompañaros.',
+  'Datos de facturación recibidos':'Hemos recibido vuestros datos de facturación. Los estamos revisando.',
+  'Factura de reserva enviada':'La factura de la reserva está disponible y queda pendiente completar el pago.',
+  'Justificante recibido':'Hemos recibido el justificante. Comprobaremos el ingreso y os confirmaremos la recepción de la reserva.',
+  'Reserva cobrada':'¡La reserva se ha recibido correctamente y la fecha está cerrada! En breve podréis continuar con la selección del repertorio.'
+ };
+ return messages[status]||'Podéis consultar aquí el estado actualizado de vuestra solicitud. Si necesitáis ayuda, responded al último correo que os hemos enviado.';
+}
+async function loadCouplePortal(token){
+ $('portalActionStatus').textContent='Consultando vuestra solicitud…';
+ $('portalQuoteActions').hidden=true;$('portalBudgetLink').hidden=true;$('portalValidity').hidden=true;
+ const data=await api('/api/portal/summary?token='+encodeURIComponent(token));
+ $('portalHeading').textContent='Área privada de '+(data.couple_name||'vuestra solicitud');
+ $('portalRequestMeta').textContent='Solicitud #'+data.id+' · Boda: '+portalDate(data.wedding_date)+' · '+(data.venue||'Lugar pendiente');
+ const meta=statusMeta({status:data.status});
+ $('portalStatusBadge').className='status-badge status-'+meta.color;
+ $('portalStatusBadge').textContent=meta.label;
+ $('portalMessage').textContent=portalStatusMessage(data.status);
+ if(data.quote_expires_at){
+  $('portalValidity').hidden=false;
+  $('portalValidity').textContent='Presupuesto emitido el '+portalDate(data.quote_sent_at)+' · Válido hasta el '+portalDate(data.quote_expires_at)+'.';
+ }
+ if(data.has_budget){
+  $('portalBudgetLink').hidden=false;
+  $('portalBudgetLink').href='/api/portal/budget.pdf?token='+encodeURIComponent(token);
+ }
+ if(data.can_respond){
+  $('portalQuoteActions').hidden=false;
+  $('portalAccept').onclick=async()=>{
+   if(!window.confirm('¿Confirmáis que aceptáis el presupuesto? La fecha aún deberá ser comprobada de nuevo por la banda.'))return;
+   $('portalAccept').disabled=true;$('portalReject').disabled=true;$('portalActionStatus').textContent='Registrando vuestra aceptación…';
+   try{await api('/api/portal/quote-response',{method:'POST',body:JSON.stringify({token,response:'accept'})});await loadCouplePortal(token);}
+   catch(e){$('portalActionStatus').textContent=e.message;$('portalAccept').disabled=false;$('portalReject').disabled=false;}
+  };
+  $('portalReject').onclick=async()=>{
+   if(!window.confirm('¿Queréis rechazar el presupuesto? Esta respuesta cerrará la solicitud como rechazada.'))return;
+   $('portalAccept').disabled=true;$('portalReject').disabled=true;$('portalActionStatus').textContent='Registrando vuestro rechazo…';
+   try{await api('/api/portal/quote-response',{method:'POST',body:JSON.stringify({token,response:'reject'})});await loadCouplePortal(token);}
+   catch(e){$('portalActionStatus').textContent=e.message;$('portalAccept').disabled=false;$('portalReject').disabled=false;}
+  };
+ }
+ $('portalActionStatus').textContent='';
+}
+async function openCouplePortal(){
+ const token=portalTokenFromUrl();if(!token)return;
+ $('publicView').hidden=true;$('adminView').hidden=true;$('couplePortal').hidden=false;$('publicNav').hidden=true;$('adminNav').hidden=true;
+ try{await loadCouplePortal(token);}
+ catch(e){$('portalHeading').textContent='No se puede acceder a la solicitud';$('portalRequestMeta').textContent='';$('portalStatusBadge').textContent='Enlace no válido';$('portalStatusBadge').className='status-badge status-grey';$('portalMessage').textContent=e.message||'El enlace privado no es válido o ha caducado.';$('portalActionStatus').textContent='Comprobad el enlace del correo recibido o responded a ese mensaje para solicitar ayuda.';}
+}
+
+renderExtrasAdmin();renderPublicExtras();renderRequests();calc();loadPublicConfig();openCouplePortal();
 </script>
 </body></html>
