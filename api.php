@@ -257,10 +257,11 @@ try {
             $folder=google_ensure_request_folder($row);
             if($folder)$driveMailId=google_upload_text($folder,'Correo-fecha-no-disponible.txt',"Para: ".$row['email']."\nAsunto: ".$subject."\nEnviado: ".date('c')."\n\n".$body);
         }catch(Throwable $e){error_log('Email archive availability request '.$id.': '.$e->getMessage());}
-        $ins=db()->prepare("INSERT INTO request_emails(request_id,template_key,recipient,subject,body,drive_file_id,send_status,actor_email,sent_at) VALUES(?,'availability_no',?,?,?,?,?,'sent',?,NOW())");
+        $ins=db()->prepare("INSERT INTO request_emails(request_id,template_key,recipient,subject,body,drive_file_id,send_status,actor_email,sent_at) VALUES(?,'availability_no',?,?,?,?,'sent',?,NOW())");
         $ins->execute([$id,$row['email'],$subject,$body,$driveMailId,(string)($_SESSION['admin']['email']??'')]);
+        $emailId=(int)db()->lastInsertId();
         $u=db()->prepare("UPDATE requests SET availability_initial=0,availability_checked_at=UTC_TIMESTAMP() WHERE id=?");$u->execute([$id]);
-        lbdt_set_request_status($id,'Fecha no disponible','initial_availability_no','Respuesta de no disponibilidad enviada; no se ha generado presupuesto.',['email_id'=>(int)db()->lastInsertId(),'drive_file_id'=>$driveMailId],'admin');
+        lbdt_set_request_status($id,'Fecha no disponible','initial_availability_no','Respuesta de no disponibilidad enviada; no se ha generado presupuesto.',['email_id'=>$emailId,'drive_file_id'=>$driveMailId],'admin');
         $updated=get_request_row($id);if($updated){try{google_sync_request_workflow($updated);}catch(Throwable $e){error_log('Sheets no-availability sync request '.$id.': '.$e->getMessage());}}
         out(['ok'=>true,'sent'=>true,'status'=>'Fecha no disponible','driveEmailSaved'=>(bool)$driveMailId]);
     }
