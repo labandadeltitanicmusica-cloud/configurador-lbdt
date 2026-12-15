@@ -137,7 +137,7 @@ function lbdt_expire_portal_quote_if_needed(array &$row): bool {
 function lbdt_archive_portal_email(array $row,string $filename,string $subject,string $body): ?string {
     try{
         $folder=google_ensure_request_folder($row);
-        if($folder)return google_upload_text($folder,$filename,"Para: ".$row['email']."\\nAsunto: ".$subject."\\nEnviado: ".gmdate('c')."\\n\\n".$body);
+        if($folder)return google_upload_text($folder,$filename,"Para: ".$row['email']."\nAsunto: ".$subject."\nEnviado: ".gmdate('c')."\n\n".$body);
     }catch(Throwable $e){error_log('Portal email archive request '.(int)$row['id'].': '.$e->getMessage());}
     return null;
 }
