@@ -146,51 +146,71 @@ function google_upload_text(string $folder, string $filename, string $content, s
 }
 
 function google_sync_request_workflow(array $row): void {
-    if (!google_tokens()) return;
-    $sheet=(string)db_setting('google_sheet_id','');
-    if(!$sheet)$sheet=(string)cfg('google_sheet_id','');
-    if(!$sheet){$resources=google_resource_setup();$sheet=(string)($resources['sheet']??'');}
-    if(!$sheet)return;
-
-    // Si la petición se recibió antes de conectar Google, añade ahora su primera fila.
+    $sheet=google_sheet_id_for_workflow();if(!$sheet)return;
+    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Solicitudes!A1:O1').'?valueInputOption=RAW',[
+        'values'=>[['ID','Recibida','Pareja','Email','Teléfono','Fecha boda','Hora ceremonia','Hora intervención','Lugar','Modalidad','Invitados','Estado','Datos del formulario','Presupuesto','Datos de facturación']]
+    ]);
     $sheetRow=(int)($row['sheet_row']??0);
-    if($sheetRow<1){
-        $values=[[
-            (string)$row['id'],(string)$row['received_at'],$row['couple_name'],$row['email'],$row['phone'],
-            substr((string)$row['wedding_date'],0,10),$row['ceremony_time'],$row['intervention_time'],
-            $row['venue'],$row['performance'],(string)$row['guests'],$row['status'],
-            json_encode(db_json($row['form_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
-            json_encode(db_json($row['budget_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
-            json_encode(db_json($row['billing_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)
-        ]];
-        $append=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Solicitudes!A:O').':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',['values'=>$values]);
-        $range=$append['updates']['updatedRange']??'';
-        if(preg_match('/![A-Z]+(\d+):/',$range,$match))$sheetRow=(int)$match[1];
-        if($sheetRow>0){
-            $u=db()->prepare('UPDATE requests SET sheet_row=? WHERE id=?');$u->execute([$sheetRow,(int)$row['id']]);
-        }
+    if($sheetRow<2){
+        $sheetRow=google_find_sheet_row($sheet,'Solicitudes!A2:A',(string)$row['id'])??0;
+        if($sheetRow>1){$u=db()->prepare('UPDATE requests SET sheet_row=? WHERE id=?');$u->execute([$sheetRow,(int)$row['id']]);}
     }
-    if($sheetRow<1)return;
     $form=json_encode(db_json($row['form_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     $budget=json_encode(db_json($row['budget_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     $billing=json_encode(db_json($row['billing_json']??[]),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
-    $range='Solicitudes!L'.$sheetRow.':O'.$sheetRow;
-    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode($range).'?valueInputOption=RAW',[
-        'values'=>[[(string)($row['status']??''),$form,$budget,$billing]]
-    ]);
+    $values=[
+        (string)$row['id'],(string)($row['received_at']??''),$row['couple_name']??'',$row['email']??'',$row['phone']??'',
+        substr((string)($row['wedding_date']??''),0,10),$row['ceremony_time']??'',$row['intervention_time']??'',
+        $row['venue']??'',$row['performance']??'',(string)($row['guests']??''),$row['status']??'',
+        $form,$budget,$billing
+    ];
+    if($sheetRow<2){
+        $append=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Solicitudes!A:O').':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',['values'=>[$values]]);
+        $range=$append['updates']['updatedRange']??'';
+        if(preg_match('/![A-Z]+(\d+):/',$range,$match))$sheetRow=(int)$match[1];
+        if($sheetRow>1){$u=db()->prepare('UPDATE requests SET sheet_row=? WHERE id=?');$u->execute([$sheetRow,(int)$row['id']]);}
+    }
+    if($sheetRow>1){
+        $range='Solicitudes!A'.$sheetRow.':O'.$sheetRow;
+        google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode($range).'?valueInputOption=RAW',['values'=>[$values]]);
+    }
+}
+function google_ensure_workflow_tabs(string $sheet): void {
+    if($sheet==='')return;
+    $meta=google_api('GET','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'?fields=sheets.properties');
+    $existing=[];
+    foreach($meta['sheets']??[] as $tab){
+        $title=(string)($tab['properties']['title']??'');
+        if($title!=='')$existing[]=$title;
+    }
+    $requests=[];
+    foreach(['Solicitudes','Presupuestos','Reservas','Pagos','Facturas','Configuración'] as $title){
+        if(!in_array($title,$existing,true))$requests[]=['addSheet'=>['properties'=>['title'=>$title]]];
+    }
+    if($requests)google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).':batchUpdate',['requests'=>$requests]);
 }
 
+function google_find_sheet_row(string $sheet,string $range,string $key): ?int {
+    if($key==='')return null;
+    $result=google_api('GET','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode($range));
+    foreach($result['values']??[] as $index=>$cells){
+        if((string)($cells[0]??'')===$key)return $index+2;
+    }
+    return null;
+}
 function google_sheet_id_for_workflow(): ?string {
     if(!google_tokens())return null;
     $sheet=(string)db_setting('google_sheet_id','');
     if(!$sheet)$sheet=(string)cfg('google_sheet_id','');
     if(!$sheet){$resources=google_resource_setup();$sheet=(string)($resources['sheet']??'');}
+    if($sheet!=='')google_ensure_workflow_tabs($sheet);
     return $sheet!==''?$sheet:null;
 }
 function google_sync_invoice_record(array $document,array $request,array $invoiceData,string $status='Preparada'): void {
     $sheet=google_sheet_id_for_workflow();if(!$sheet)return;
-    $headers=[['ID documento','ID solicitud','Fecha factura','Número de factura','Pareja','NIF/CIF cliente','Base reserva','IVA reserva','Total reserva','Estado','Archivo Drive']];
-    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Facturas!A1:K1').'?valueInputOption=RAW',['values'=>$headers]);
+    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Facturas!A1:K1').'?valueInputOption=RAW',[
+        'values'=>[['ID documento','ID solicitud','Fecha factura','Número de factura','Pareja','NIF/CIF cliente','Base reserva','IVA reserva','Total reserva','Estado','Archivo Drive']]
+    ]);
     $values=[
         (string)($document['id']??''),(string)$request['id'],(string)($invoiceData['issue_date']??''),
         (string)($invoiceData['invoice_number']??''),(string)$request['couple_name'],
@@ -200,9 +220,13 @@ function google_sync_invoice_record(array $document,array $request,array $invoic
     ];
     $sheetRow=(int)($document['sheet_row']??0);
     if($sheetRow<2){
+        $sheetRow=google_find_sheet_row($sheet,'Facturas!A2:A',(string)($document['id']??''))??0;
+        if($sheetRow>1){$u=db()->prepare('UPDATE request_documents SET sheet_row=? WHERE id=?');$u->execute([$sheetRow,(int)$document['id']]);}
+    }
+    if($sheetRow<2){
         $append=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Facturas!A:K').':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',['values'=>[$values]]);
         $range=$append['updates']['updatedRange']??'';
-        if(preg_match('/![A-Z]+(\\d+):/',$range,$match))$sheetRow=(int)$match[1];
+        if(preg_match('/![A-Z]+(\d+):/',$range,$match))$sheetRow=(int)$match[1];
         if($sheetRow>1){$u=db()->prepare('UPDATE request_documents SET sheet_row=? WHERE id=?');$u->execute([$sheetRow,(int)$document['id']]);}
     }
     if($sheetRow>1){
@@ -212,7 +236,9 @@ function google_sync_invoice_record(array $document,array $request,array $invoic
 }
 function google_sync_payment_proof(array $proof,array $request): void {
     $sheet=google_sheet_id_for_workflow();if(!$sheet)return;
-    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Pagos!A1:I1').'?valueInputOption=RAW',['values'=>[['ID justificante','ID solicitud','Fecha recepción','Pareja','Número de factura','Archivo','Estado','Verificado el','Observaciones']]]);
+    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Pagos!A1:I1').'?valueInputOption=RAW',[
+        'values'=>[['ID justificante','ID solicitud','Fecha recepción','Pareja','Número de factura','Archivo','Estado','Verificado el','Observaciones']]
+    ]);
     $values=[
         (string)($proof['id']??''),(string)$request['id'],(string)($proof['uploaded_at']??''),
         (string)$request['couple_name'],(string)($request['reservation_invoice_number']??''),
@@ -221,9 +247,13 @@ function google_sync_payment_proof(array $proof,array $request): void {
     ];
     $sheetRow=(int)($proof['sheet_row']??0);
     if($sheetRow<2){
+        $sheetRow=google_find_sheet_row($sheet,'Pagos!A2:A',(string)($proof['id']??''))??0;
+        if($sheetRow>1){$u=db()->prepare('UPDATE request_payment_proofs SET sheet_row=? WHERE id=?');$u->execute([$sheetRow,(int)$proof['id']]);}
+    }
+    if($sheetRow<2){
         $append=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Pagos!A:I').':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',['values'=>[$values]]);
         $range=$append['updates']['updatedRange']??'';
-        if(preg_match('/![A-Z]+(\\d+):/',$range,$match))$sheetRow=(int)$match[1];
+        if(preg_match('/![A-Z]+(\d+):/',$range,$match))$sheetRow=(int)$match[1];
         if($sheetRow>1){$u=db()->prepare('UPDATE request_payment_proofs SET sheet_row=? WHERE id=?');$u->execute([$sheetRow,(int)$proof['id']]);}
     }
     if($sheetRow>1){
@@ -231,10 +261,11 @@ function google_sync_payment_proof(array $proof,array $request): void {
         google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode($range).'?valueInputOption=RAW',['values'=>[$values]]);
     }
 }
-
 function google_sync_repertoire_selection(array $selection,array $request): void {
     $sheet=google_sheet_id_for_workflow();if(!$sheet)return;
-    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Reservas!A1:H1').'?valueInputOption=RAW',['values'=>[['ID solicitud','Fecha boda','Pareja','Número de factura','Fecha selección','Canciones elegidas','Observaciones','Estado']]]);
+    google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Reservas!A1:H1').'?valueInputOption=RAW',[
+        'values'=>[['ID solicitud','Fecha boda','Pareja','Número de factura','Fecha selección','Canciones elegidas','Observaciones','Estado']]
+    ]);
     $songs=[];
     foreach($selection['selected']??[] as $song){
         if(!is_array($song))continue;
@@ -247,9 +278,13 @@ function google_sync_repertoire_selection(array $selection,array $request): void
     ];
     $sheetRow=(int)($selection['sheet_row']??0);
     if($sheetRow<2){
+        $sheetRow=google_find_sheet_row($sheet,'Reservas!A2:A',(string)$request['id'])??0;
+        if($sheetRow>1){$u=db()->prepare('UPDATE request_song_selections SET sheet_row=? WHERE request_id=?');$u->execute([$sheetRow,(int)$request['id']]);}
+    }
+    if($sheetRow<2){
         $append=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode('Reservas!A:H').':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',['values'=>[$values]]);
         $range=$append['updates']['updatedRange']??'';
-        if(preg_match('/![A-Z]+(\\d+):/',$range,$match))$sheetRow=(int)$match[1];
+        if(preg_match('/![A-Z]+(\d+):/',$range,$match))$sheetRow=(int)$match[1];
         if($sheetRow>1){$u=db()->prepare('UPDATE request_song_selections SET sheet_row=? WHERE request_id=?');$u->execute([$sheetRow,(int)$request['id']]);}
     }
     if($sheetRow>1){
@@ -257,14 +292,21 @@ function google_sync_repertoire_selection(array $selection,array $request): void
         google_api('PUT','https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($sheet).'/values/'.rawurlencode($range).'?valueInputOption=RAW',['values'=>[$values]]);
     }
 }
-
 function google_sync_request(array $row): array {
-    $tokens=google_tokens();if(!$tokens)return ['folder'=>null,'sheet_row'=>null];$root=(string)db_setting('google_drive_root_folder_id','');if(!$root){$root=(string)cfg('google_drive_root_folder_id','');}if(!$root){$res=google_resource_setup();$root=$res['root'];}
+    $tokens=google_tokens();if(!$tokens)return ['folder'=>null,'sheet_row'=>null];
+    $root=(string)db_setting('google_drive_root_folder_id','');
+    if(!$root)$root=(string)cfg('google_drive_root_folder_id','');
+    if(!$root){$resources=google_resource_setup();$root=(string)($resources['root']??'');}
+    if($root==='')return ['folder'=>null,'sheet_row'=>null];
     $date=substr((string)$row['wedding_date'],0,10);$folderName=$date.' · '.$row['couple_name'];
     $query="mimeType='application/vnd.google-apps.folder' and name='".str_replace("'","\\'",$folderName)."' and trashed=false and '".addslashes($root)."' in parents";
-    $found=google_api('GET','https://www.googleapis.com/drive/v3/files?q='.rawurlencode($query).'&fields=files(id,name)&pageSize=5');$folder=$found['files'][0]['id']??null;
-    if(!$folder){$created=google_api('POST','https://www.googleapis.com/drive/v3/files?fields=id',['name'=>$folderName,'mimeType'=>'application/vnd.google-apps.folder','parents'=>[$root]]);$folder=$created['id']??null;}
-    $sheet=(string)db_setting('google_sheet_id','');if(!$sheet)$sheet=(string)cfg('google_sheet_id','');$sheetRow=null;
-    if($sheet){$values=[[(string)$row['id'],(string)$row['received_at'],$row['couple_name'],$row['email'],$row['phone'],substr((string)$row['wedding_date'],0,10),$row['ceremony_time'],$row['intervention_time'],$row['venue'],$row['performance'],(string)$row['guests'],$row['status'],json_encode(db_json($row['form_json']),JSON_UNESCAPED_UNICODE),json_encode(db_json($row['budget_json']),JSON_UNESCAPED_UNICODE),json_encode(db_json($row['billing_json']??[]),JSON_UNESCAPED_UNICODE)]];$res=google_api('POST','https://sheets.googleapis.com/v4/spreadsheets/'.$sheet.'/values/'.rawurlencode('Solicitudes!A:O').':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',['values'=>$values]);$range=$res['updates']['updatedRange']??'';if(preg_match('/![A-Z]+(\d+):/',$range,$m))$sheetRow=(int)$m[1];}
-    return ['folder'=>$folder,'sheet_row'=>$sheetRow];
+    $found=google_api('GET','https://www.googleapis.com/drive/v3/files?q='.rawurlencode($query).'&fields=files(id,name)&pageSize=5');
+    $folder=$found['files'][0]['id']??null;
+    if(!$folder){
+        $created=google_api('POST','https://www.googleapis.com/drive/v3/files?fields=id',['name'=>$folderName,'mimeType'=>'application/vnd.google-apps.folder','parents'=>[$root]]);
+        $folder=$created['id']??null;
+    }
+    try{google_sync_request_workflow($row);}catch(Throwable $e){error_log('Sheets initial request sync '.$row['id'].': '.$e->getMessage());}
+    $q=db()->prepare('SELECT sheet_row FROM requests WHERE id=?');$q->execute([(int)$row['id']]);$sheetRow=$q->fetchColumn();
+    return ['folder'=>$folder,'sheet_row'=>$sheetRow!==false?(int)$sheetRow:null];
 }
