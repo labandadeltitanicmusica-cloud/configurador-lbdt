@@ -65,6 +65,16 @@ input,select,textarea{width:100%;border:1px solid #444a51;background:#121416;col
    <input id="portalProofFile" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
    <div class="detail-actions"><button id="portalUploadProof" class="primary" style="width:auto;margin:0">Enviar justificante</button><span id="portalProofUploadStatus" class="hint"></span></div>
   </div>
+  <div id="portalRepertoirePanel" class="admin-card" style="margin-top:18px" hidden>
+   <h3>Selector de repertorio</h3>
+   <p id="portalRepertoireIntro"></p>
+   <p id="portalRepertoireInstructions" class="hint"></p>
+   <div id="portalRepertoireCounter" class="hint" style="margin:10px 0"></div>
+   <div id="portalSongList" class="admin-grid"></div>
+   <label for="portalRepertoireNotes" style="margin-top:12px">Observaciones o peticiones especiales</label>
+   <textarea id="portalRepertoireNotes" rows="4" maxlength="2000" placeholder="Contadnos cualquier preferencia o petición especial."></textarea>
+   <div class="detail-actions"><button id="portalSaveRepertoire" class="primary" style="width:auto;margin:0">Enviar selección de repertorio</button><span id="portalRepertoireStatus" class="hint"></span></div>
+  </div>
   <div id="portalBillingPanel" class="admin-card" style="margin-top:18px" hidden>
    <h3>Datos de facturación para la reserva</h3>
    <p>La fecha sigue disponible. Completad los datos tal y como deben aparecer en la factura.</p>
@@ -789,13 +799,13 @@ function portalStatusMessage(status){
   'Factura de reserva enviada':'La factura de la reserva está disponible. Podéis descargarla y subir el justificante de la transferencia desde este espacio privado.',
   'Justificante pendiente de corrección':'Necesitamos un justificante nuevo o una aclaración. Leed el correo que os hemos enviado y volved a adjuntarlo desde aquí.',
   'Justificante recibido':'Hemos recibido el justificante. Comprobaremos el ingreso real en la cuenta y os confirmaremos el resultado.',
-  'Reserva cobrada':'¡La reserva se ha recibido correctamente y la fecha está cerrada! En breve podréis continuar con la selección del repertorio.'
+  'Reserva cobrada':'¡La reserva se ha recibido correctamente y la fecha está cerrada! Ya podéis seleccionar vuestros temas favoritos desde el apartado de repertorio.'
  };
  return messages[status]||'Podéis consultar aquí el estado actualizado de vuestra solicitud. Si necesitáis ayuda, responded al último correo que os hemos enviado.';
 }
 async function loadCouplePortal(token){
  $('portalActionStatus').textContent='Consultando vuestra solicitud…';
- $('portalQuoteActions').hidden=true;$('portalBudgetLink').hidden=true;$('portalValidity').hidden=true;$('portalInvoiceLink').hidden=true;$('portalPaymentPanel').hidden=true;$('portalBillingPanel').hidden=true;
+ $('portalQuoteActions').hidden=true;$('portalBudgetLink').hidden=true;$('portalValidity').hidden=true;$('portalInvoiceLink').hidden=true;$('portalPaymentPanel').hidden=true;$('portalBillingPanel').hidden=true;$('portalRepertoirePanel').hidden=true;
  const data=await api('/api/portal/summary?token='+encodeURIComponent(token));
  $('portalHeading').textContent='Área privada de '+(data.couple_name||'vuestra solicitud');
  $('portalRequestMeta').textContent='Solicitud #'+data.id+' · Boda: '+portalDate(data.wedding_date)+' · '+(data.venue||'Lugar pendiente');
@@ -849,6 +859,57 @@ async function loadCouplePortal(token){
   try{await api('/api/portal/billing-details',{method:'POST',body:JSON.stringify({token,billing})});await loadCouplePortal(token);}
   catch(e){btn.disabled=false;info.textContent=e.message;}
  };
+
+ if(data.can_select_repertoire){
+  $('portalRepertoirePanel').hidden=false;
+  const settings=data.repertoire_settings||{};
+  $('portalRepertoireIntro').textContent=settings.intro||'¡Vamos a preparar la música de vuestra boda! Elegid vuestros temas favoritos.';
+  $('portalRepertoireInstructions').textContent=settings.instructions||'Seleccionad las canciones que os gusten y añadid cualquier observación.';
+  const catalogue=Array.isArray(data.repertoire_songs)?data.repertoire_songs:[];
+  const savedSelection=Array.isArray(data.repertoire_selection?.selected)?data.repertoire_selection.selected:[];
+  const selectedIds=new Set(savedSelection.map(song=>String(song.id)));
+  $('portalRepertoireNotes').value=data.repertoire_selection?.notes||'';
+  const maxSelections=Math.max(0,Number(settings.maxSelections)||0);
+  const host=$('portalSongList');host.innerHTML='';
+  if(!catalogue.length){
+   host.textContent='Todavía no hay canciones publicadas en el catálogo. Os avisaremos cuando esté disponible.';
+   $('portalSaveRepertoire').hidden=true;
+   $('portalRepertoireCounter').textContent='';
+  }else{
+   $('portalSaveRepertoire').hidden=false;
+   catalogue.forEach(song=>{
+    const card=document.createElement('label');card.className='admin-card';card.style.display='flex';card.style.alignItems='flex-start';card.style.gap='10px';card.style.cursor='pointer';
+    const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.dataset.songId=String(song.id);checkbox.checked=selectedIds.has(String(song.id));checkbox.style.marginTop='4px';
+    const textWrap=document.createElement('div');textWrap.style.flex='1';
+    const name=document.createElement('b');name.textContent=song.title||'Sin título';textWrap.appendChild(name);
+    const artist=document.createElement('div');artist.className='hint';artist.textContent=song.artist||'';textWrap.appendChild(artist);
+    if(song.spotify_url&&/^https?:\/\//i.test(song.spotify_url)){
+     const link=document.createElement('a');link.href=song.spotify_url;link.target='_blank';link.rel='noopener';link.textContent='Escuchar en Spotify';link.style.display='inline-block';link.style.marginTop='6px';link.onclick=event=>event.stopPropagation();textWrap.appendChild(link);
+    }
+    card.appendChild(checkbox);card.appendChild(textWrap);host.appendChild(card);
+   });
+   const updateCounter=()=>{
+    const checked=[...host.querySelectorAll('input[data-song-id]:checked')].length;
+    $('portalRepertoireCounter').textContent=maxSelections>0?'Canciones seleccionadas: '+checked+' de '+maxSelections:'Canciones seleccionadas: '+checked;
+   };
+   host.querySelectorAll('input[data-song-id]').forEach(input=>input.onchange=()=>{
+    if(maxSelections>0 && host.querySelectorAll('input[data-song-id]:checked').length>maxSelections){
+     input.checked=false;$('portalRepertoireStatus').textContent='El máximo permitido es '+maxSelections+' canciones.';
+    }else $('portalRepertoireStatus').textContent='';
+    updateCounter();
+   });
+   updateCounter();
+  }
+  $('portalSaveRepertoire').onclick=async()=>{
+   const ids=[...host.querySelectorAll('input[data-song-id]:checked')].map(input=>input.dataset.songId);
+   const notes=val('portalRepertoireNotes').trim(),btn=$('portalSaveRepertoire'),info=$('portalRepertoireStatus');
+   if(!ids.length){info.textContent='Seleccionad al menos una canción.';return;}
+   if(maxSelections>0&&ids.length>maxSelections){info.textContent='El máximo permitido es '+maxSelections+' canciones.';return;}
+   btn.disabled=true;info.textContent='Guardando vuestra selección…';
+   try{await api('/api/portal/repertoire',{method:'POST',body:JSON.stringify({token,song_ids:ids,notes})});await loadCouplePortal(token);$('portalRepertoireStatus').textContent='Selección enviada correctamente. ¡Gracias!';}
+   catch(e){btn.disabled=false;info.textContent=e.message;}
+  };
+ }
  if(data.can_respond){
   $('portalQuoteActions').hidden=false;
   $('portalAccept').onclick=async()=>{
