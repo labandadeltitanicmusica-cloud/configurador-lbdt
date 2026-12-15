@@ -390,10 +390,15 @@ try {
         $rows=db()->query('SELECT * FROM requests ORDER BY received_at DESC LIMIT 500')->fetchAll();
         $nowUtc=new DateTimeImmutable('now',new DateTimeZone('UTC'));
         $latest=db()->prepare("SELECT id,version_no,drive_file_id,content_hash,file_hash,created_at FROM request_documents WHERE request_id=? AND document_type='budget' ORDER BY version_no DESC LIMIT 1");
+        $latestInvoice=db()->prepare("SELECT id,version_no,drive_file_id,filename,created_at FROM request_documents WHERE request_id=? AND document_type='reservation_invoice' ORDER BY version_no DESC LIMIT 1");
+        $latestProof=db()->prepare("SELECT id,drive_file_id,original_filename,mime_type,file_size_bytes,verification_status,uploaded_at,verified_at,admin_note FROM request_payment_proofs WHERE request_id=? ORDER BY uploaded_at DESC,id DESC LIMIT 1");
         foreach($rows as &$r){
             correct_legacy_band_discount($r);
             $r['form_json']=db_json($r['form_json']);$r['budget_json']=db_json($r['budget_json']);$r['billing_json']=db_json($r['billing_json']??null);
             $latest->execute([(int)$r['id']]);$doc=$latest->fetch()?:null;
+            $r['latestInvoice']=$latestInvoice->execute([(int)$r['id']])===false?null:($latestInvoice->fetch()?:null);
+            $latestProof->execute([(int)$r['id']]);$r['latest_payment_proof']=$latestProof->fetch()?:null;
+            $r['customer_action_pending']=(bool)($r['customer_action_pending']??0);
             $r['latest_budget_document']=$doc;
             $r['budget_matches_latest_pdf']=$doc ? hash_equals((string)$doc['content_hash'],request_budget_hash($r['budget_json'])) : false;
             $r['province']=lbdt_province_from_venue((string)$r['venue']);
