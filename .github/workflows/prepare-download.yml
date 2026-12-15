@@ -40,10 +40,10 @@ jobs:
           from pathlib import Path
           import re
           html = Path("index.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script\\b[^>]*>(.*?)</script\\s*>", html, flags=re.I | re.S)
+          scripts = re.findall(r"<script\b[^>]*>(.*?)</script\s*>", html, flags=re.I | re.S)
           if not scripts:
               raise SystemExit("No se ha encontrado el bloque JavaScript del configurador.")
-          Path("/tmp/configurador.js").write_text("\\n".join(scripts), encoding="utf-8")
+          Path("/tmp/configurador.js").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/configurador.js
       - name: Comprobar PDF de presupuesto v7 y vigencia
