@@ -161,9 +161,9 @@ jobs:
           - La fecha solo pasa a verde cuando administración verifica el ingreso real; subir un justificante no confirma el cobro.
 
           TAREA CRON PARA CADUCIDAD Y SEGUIMIENTO
-          Para que los estados cambien sin depender de que alguien abra el área personal, crea una tarea Cron diaria en Hostinger que ejecute:
+          Para que los estados cambien sin depender de que alguien abra el área personal, crea una tarea Cron en Hostinger que ejecute:
           php /home/USUARIO/domains/configurador.labandadeltitanic.com/public_html/cron-expire-quotes.php
-          Sustituye USUARIO por la ruta real de tu cuenta Hostinger. Puedes elegir una frecuencia diaria (por ejemplo, cada hora) para que los cambios se reflejen con poca demora.
+          Sustituye USUARIO por la ruta real de tu cuenta Hostinger. Recomendación: ejecútala cada hora; también puede ser diaria si aceptas que el cambio de color se retrase hasta la siguiente ejecución.
           El script solo funciona mediante PHP CLI y no es una URL pública.
           Si todavía no configuras la tarea Cron, la caducidad también se procesa cuando se abre el área personal de administración o el portal privado.
 
